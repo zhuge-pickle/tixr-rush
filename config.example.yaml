@@ -1,0 +1,40 @@
+# cp config.example.yaml config.yaml  후 값을 채우세요. (config.yaml 은 절대 공유/커밋 금지)
+
+event_url: "https://www.tixr.com/groups/riftboundeu/events/riftbound-regional-madrid-216312"
+
+# 판매 오픈 시각 (KST 17:00 = 마드리드 09:00 CET)
+target_time: "2026-12-09T17:00:00+09:00"
+lead_seconds: 2          # 오픈 N초 전부터 새로고침 시작
+reload_interval: 2.0     # 새로고침 간격(초). 1.0 미만으로는 내려가지 않음 (과도한 요청 = 봇 차단 위험)
+max_reloads: 400         # 안전장치
+step_timeout: 20         # 한 단계에서 N초간 진전이 없으면 알람 + 수동 인계
+max_total_seconds: 900   # 전체 안전 제한
+
+# 전용 Chrome 프로필 (한 번 로그인해 두는 곳). 평소 쓰는 프로필과 분리됩니다.
+profile_dir: "~/.tixr-rush-profile"
+chrome_debug_port: 9222
+# chrome_path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"   # 기본값(macOS)
+
+# 구매 구성
+items:
+  badge_qty: 1
+  main_event: true
+  premium_upgrade: true
+  skip_other_addons: true   # 부스터박스/플레이매트 등 그 외 추가상품 화면은 "No thanks"로 넘김
+  accept_terms: true        # 약관 동의 체크박스 자동 체크 (결제 클릭은 별개)
+
+# 참가자 정보 (배지는 구매 시 이름 고정 · 양도/재판매 불가 → 여권/신분증과 동일하게!)
+attendee:
+  first_name: ""
+  last_name: ""
+  email: ""
+  phone: ""
+  riot_id: ""                    # 예: Name#TAG
+  play_riftbound_email: ""   # Play Riftbound 계정 이메일
+
+# 항목 인식용 텍스트(정규식, 대소문자 무시). 오픈 후 실제 문구가 다르면 수정.
+text:
+  experience_card: "build your experience"
+  badge: "standard admission"
+  main_event: "main event"
+  premium: "premium experience"
