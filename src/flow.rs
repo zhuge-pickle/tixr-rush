@@ -29,6 +29,8 @@ pub struct State {
     pub reload: bool,
     pub auto_pay: bool,
     pub selected: Vec<String>,
+    pub plan: Vec<String>,
+    pub preset: String,
     pub history: Vec<String>,
 }
 impl State {
@@ -46,6 +48,8 @@ impl State {
             reload: false,
             auto_pay: false,
             selected: vec![],
+            plan: cfg.plan(),
+            preset: cfg.preset.clone(),
             history: vec![],
         }
     }
@@ -505,6 +509,37 @@ mod tests {
             irreversible: false,
         };
         (engine, guard)
+    }
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn purchase_modes_only_add_selected_items() {
+        for (purchase, count) in [
+            (config::Purchase::Standard, 1),
+            (config::Purchase::StandardMain, 2),
+            (config::Purchase::All, 3),
+        ] {
+            let html = include_str!("../tests/checkout.html")
+                .replace("changes.length===3", &format!("changes.length==={count}"));
+            let (mut engine, _guard) = fixture_engine(&html);
+            engine.cfg.purchase = Some(purchase);
+            engine.cfg.apply_purchase();
+            let expected = engine.cfg.plan();
+            assert_eq!(State::new(&engine.cfg).plan, expected);
+            engine.arm(None, false, false).unwrap();
+            for _ in 0..30 {
+                engine.tick().unwrap();
+                if !engine.shared.lock().unwrap().armed {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            assert_eq!(engine.shared.lock().unwrap().phase, "ready_to_pay");
+            assert_eq!(
+                engine.browser.eval("window.changes").unwrap(),
+                json!(expected)
+            );
+            assert_eq!(engine.browser.eval("window.paid").unwrap(), 0);
+        }
     }
     #[test]
     #[ignore = "requires TIXR_TEST_CHROME"]

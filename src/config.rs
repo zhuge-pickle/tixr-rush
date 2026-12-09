@@ -7,10 +7,29 @@ use std::{
 };
 
 pub const TEMPLATE: &str = include_str!("../config.example.yaml");
+pub const DEFAULT_PRESET: &str = "riftbound-2027-madrid";
+
+#[derive(Deserialize)]
+struct Preset {
+    event_url: String,
+    target_time: String,
+    text: Text,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Purchase {
+    Standard,
+    StandardMain,
+    All,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub preset: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purchase: Option<Purchase>,
     pub event_url: String,
     pub target_time: String,
     pub lead_seconds: f64,
@@ -69,11 +88,14 @@ impl Default for Text {
 }
 impl Default for Config {
     fn default() -> Self {
+        let preset: Preset =
+            serde_yaml_ng::from_str(include_str!("../presets/riftbound-2027-madrid.yaml"))
+                .expect("bundled preset must be valid");
         Self {
-            event_url:
-                "https://www.tixr.com/groups/riftboundeu/events/riftbound-regional-madrid-216312"
-                    .into(),
-            target_time: "2026-12-09T17:00:00+09:00".into(),
+            preset: DEFAULT_PRESET.into(),
+            purchase: None,
+            event_url: preset.event_url,
+            target_time: preset.target_time,
             lead_seconds: 2.0,
             reload_interval: 2.0,
             max_reloads: 400,
@@ -85,7 +107,7 @@ impl Default for Config {
             chrome_extra_args: vec![],
             items: Items::default(),
             attendee: BTreeMap::new(),
-            text: Text::default(),
+            text: preset.text,
             extra: BTreeMap::new(),
         }
     }
@@ -142,12 +164,35 @@ pub fn load(path: &Path) -> Result<Config> {
             path.display()
         )
     })?;
-    let cfg: Config = serde_yaml_ng::from_str(&data).context("config.yaml 형식 오류")?;
+    let mut cfg: Config = serde_yaml_ng::from_str(&data).context("config.yaml 형식 오류")?;
+    cfg.apply_purchase();
     cfg.validate()?;
     Ok(cfg)
 }
 impl Config {
+    pub fn apply_purchase(&mut self) {
+        if let Some(purchase) = self.purchase {
+            self.items.main_event = purchase != Purchase::Standard;
+            self.items.premium_upgrade = purchase == Purchase::All;
+        }
+    }
+    pub fn plan(&self) -> Vec<String> {
+        let mut plan = vec!["Standard Admission".into()];
+        if self.items.main_event {
+            plan.push("Main Event".into());
+        }
+        if self.items.premium_upgrade {
+            plan.push("Premium Upgrade".into());
+        }
+        plan
+    }
     pub fn validate(&self) -> Result<()> {
+        if self.preset != DEFAULT_PRESET {
+            bail!(
+                "지원하지 않는 preset: {} (사용 가능: {DEFAULT_PRESET})",
+                self.preset
+            );
+        }
         let u = url::Url::parse(&self.event_url)?;
         if u.scheme() != "https" || u.host_str() != Some("www.tixr.com") {
             bail!("event_url은 https://www.tixr.com/ 주소여야 합니다.");
@@ -250,6 +295,40 @@ pub fn setup(path: &Path) -> Result<Config> {
         io::stdin().read_line(&mut answer)?;
         cfg.attendee.insert("phone".into(), answer.trim().into());
     }
+    let current = cfg.purchase.unwrap_or(if cfg.items.premium_upgrade {
+        Purchase::All
+    } else if cfg.items.main_event {
+        Purchase::StandardMain
+    } else {
+        Purchase::Standard
+    });
+    cfg.purchase = Some(current);
+    if io::stdin().is_terminal() {
+        println!("프리셋: Riftbound Regional Madrid 2027");
+        loop {
+            print!(
+                "구매 구성: 1) Standard  2) Standard + Main  3) 전체 (Enter: 현재 {:?}): ",
+                current
+            );
+            io::stdout().flush()?;
+            let mut answer = String::new();
+            if io::stdin().read_line(&mut answer)? == 0 {
+                bail!("입력이 종료되었습니다. 설정은 저장하지 않았습니다.");
+            }
+            cfg.purchase = Some(match answer.trim() {
+                "" => current,
+                "1" | "standard" => Purchase::Standard,
+                "2" | "standard-main" => Purchase::StandardMain,
+                "3" | "all" => Purchase::All,
+                _ => {
+                    println!("1, 2, 3 중 선택하세요.");
+                    continue;
+                }
+            });
+            break;
+        }
+    }
+    cfg.apply_purchase();
     save(path, &cfg)?;
     println!("참가자 정보 저장 완료: {}", path.display());
     Ok(cfg)
@@ -258,6 +337,40 @@ pub fn setup(path: &Path) -> Result<Config> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preset_and_purchase_modes_resolve_without_changing_legacy_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        for (choice, expected) in [
+            ("standard", vec!["Standard Admission"]),
+            ("standard-main", vec!["Standard Admission", "Main Event"]),
+            (
+                "all",
+                vec!["Standard Admission", "Main Event", "Premium Upgrade"],
+            ),
+        ] {
+            std::fs::write(
+                &path,
+                format!("preset: {DEFAULT_PRESET}\npurchase: {choice}\n"),
+            )
+            .unwrap();
+            let cfg = load(&path).unwrap();
+            assert_eq!(cfg.plan(), expected);
+            assert!(cfg.event_url.contains("COL=22361"));
+            save(&path, &cfg).unwrap();
+            assert_eq!(load(&path).unwrap().plan(), expected);
+        }
+        std::fs::write(
+            &path,
+            "items:\n  main_event: false\n  premium_upgrade: false\n",
+        )
+        .unwrap();
+        assert_eq!(load(&path).unwrap().plan(), vec!["Standard Admission"]);
+        std::fs::write(&path, "purchase: typo\n").unwrap();
+        assert!(load(&path).is_err());
+        std::fs::write(&path, "preset: typo\n").unwrap();
+        assert!(load(&path).is_err());
+    }
     #[test]
     fn round_trip_keeps_strings_and_unknown_settings_private() {
         let dir = tempfile::tempdir().unwrap();

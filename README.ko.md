@@ -17,6 +17,21 @@ macOS에서 Chrome이 없다면 `brew install --cask google-chrome`으로 설치
 
 AI에게 맡길 때는 [AI_PROMPT.ko.md](AI_PROMPT.ko.md)를 사용하세요. AI가 필요한 정보만 채팅으로 물어보고 설정에 직접 입력합니다.
 
+## 구매 구성
+
+기본 프리셋은 [Riftbound Regional Madrid 2027](presets/riftbound-2027-madrid.yaml)입니다. `~/.config/tixr-rush/config.yaml`에서 선택하세요.
+
+```yaml
+preset: riftbound-2027-madrid
+purchase: all  # standard | standard-main | all
+```
+
+- `standard`: Standard Admission만
+- `standard-main`: Standard Admission + Main Event
+- `all` (기본): Standard Admission + Main Event + Premium Upgrade
+
+`--setup`에서도 1/2/3으로 선택합니다. 구성은 한 장바구니에 순서대로 담고 결제 한 번으로 진행합니다. 제어창에는 선택한 항목만 표시합니다. 설정을 바꾼 후 제어창을 다시 실행하세요. `purchase`가 기존 `items.main_event`·`items.premium_upgrade`보다 우선합니다. `purchase`가 없는 이전 설정은 기존 구성을 유지합니다. 프리셋이 URL·시각·항목 문구를 제공하며 명시적으로 적은 값은 그대로 사용합니다.
+
 ## 제어창
 
 `tixr-rush`를 실행하면 Chrome 앱 형태의 제어창과 이벤트 페이지가 열립니다. **실행만으로 구매를 시작하지 않습니다.**

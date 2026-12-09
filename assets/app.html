@@ -12,7 +12,7 @@
 <div class="box">
   <div class="row"><span class="muted">오픈까지</span><span class="countdown" id="remaining">--:--:--</span></div>
   <div class="row" style="margin-top:14px"><label for="target" class="muted">예약 시각 (한국)</label><input id="target" type="datetime-local" step="1"></div>
-  <div class="items" id="items"><span class="item">1. Standard Admission</span><span class="item">2. Main Event</span><span class="item">3. Premium Upgrade</span></div>
+  <div class="muted" id="preset" style="margin-top:14px"></div><div class="items" id="items"></div>
 </div>
 <div class="box">
   <div class="row"><span class="muted"><span class="dot"></span>현재 상태</span><button class="link" id="open">예매 페이지 보기 ↗</button></div>
@@ -42,7 +42,7 @@ function render(s){state=s;anchor={server:s.now_ms,tick:performance.now()};if(!i
  $('arm').disabled=s.armed||!s.clock.synced_at_ms||busy;$('arm').textContent=s.armed?'예약 / 진행 중':'자동 구매 예약';$('stop').disabled=!s.armed;
  $('target').disabled=s.armed;$('reload').disabled=s.armed;$('autopay').disabled=s.armed;
  $('resume').classList.toggle('hidden',!s.paused);$('history').textContent=s.history.join('\n');$('config').textContent=s.config_path;
- [...$('items').children].forEach((el,i)=>{const names=['Standard Admission','Main Event','Premium Upgrade'];el.classList.toggle('done',s.selected.includes(names[i]));});
+ $('preset').textContent=s.preset;$('items').replaceChildren(...s.plan.map((name,i)=>{const el=document.createElement('span');el.className='item'+(s.selected.includes(name)?' done':'');el.textContent=(i+1)+'. '+name;return el;}));
  $('paynote').textContent=$('autopay').checked?'선택한 구성으로 실제 결제 버튼까지 누릅니다. 주문 결과는 브라우저에서 확인하세요.':'기본 설정은 결제 직전 정지입니다. 마지막 결제는 직접 확인합니다.';$('paynote').classList.toggle('warning',$('autopay').checked);
 }
 function draw(){if(state&&anchor){const local=anchor.server+performance.now()-anchor.tick;const offset=state.clock.server_offset_ms??state.clock.offset_ms;const t=koreanDate(local+offset);$('clock').innerHTML=t.slice(11,19)+'<small>.'+t.slice(20,23)+'</small>';const rem=Math.max(0,state.target_ms-local-state.clock.offset_ms);let seconds=Math.ceil(rem/1000);$('remaining').textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');}requestAnimationFrame(draw)}

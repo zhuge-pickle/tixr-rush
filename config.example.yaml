@@ -1,7 +1,10 @@
 # config.yaml이 없을 때만 복사하세요. AI 셋업은 채팅으로 정보를 질문한 뒤 AI가 저장합니다.
 # 수동 설치는 attendee 값을 직접 채우세요. config.yaml은 절대 공유/커밋 금지.
 
-event_url: "https://www.tixr.com/groups/riftboundeu/events/riftbound-regional-madrid-216312"
+preset: riftbound-2027-madrid
+purchase: all  # standard | standard-main | all
+
+# event_url과 text는 프리셋에서 자동 적용됩니다. 필요할 때만 덮어쓰세요.
 
 # 판매 오픈 시각 (KST 17:00 = 마드리드 09:00 CET)
 target_time: "2026-12-09T17:00:00+09:00"
@@ -19,8 +22,6 @@ chrome_debug_port: 9222
 # 구매 구성
 items:
   badge_qty: 1
-  main_event: true
-  premium_upgrade: true
   skip_other_addons: true   # 부스터박스/플레이매트 등 그 외 추가상품 화면은 "No thanks"로 넘김
   accept_terms: true        # 약관 동의 체크박스 자동 체크 (결제 클릭은 별개)
 
@@ -32,10 +33,3 @@ attendee:
   phone: ""
   riot_id: ""                    # 예: Name#TAG
   play_riftbound_email: ""   # Play Riftbound 계정 이메일
-
-# 항목 인식용 텍스트(정규식, 대소문자 무시). 오픈 후 실제 문구가 다르면 수정.
-text:
-  experience_card: "build your experience"
-  badge: "standard admission"
-  main_event: "main event"
-  premium: "premium (experience|upgrade)"

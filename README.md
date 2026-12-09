@@ -12,3 +12,5 @@ tixr-rush
 The control window shows the Tixr server clock, NTP correction, countdown, and current browser state. Arm or stop the helper explicitly. Automatic reload and final payment are **off by default**. Captchas and queues require manual intervention. Local settings stay on your computer.
 
 See [한국어 설치·사용 안내](README.ko.md) and [AI setup prompt](AI_PROMPT.ko.md). macOS ARM64/Intel and Linux ARM64/x86_64 releases are available. MIT license.
+
+Default preset: `riftbound-2027-madrid`. In `~/.config/tixr-rush/config.yaml`, set `purchase: standard`, `purchase: standard-main`, or `purchase: all` (default). `--setup` also asks for this choice. Selected items share one cart and checkout.

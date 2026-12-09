@@ -39,6 +39,7 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/tixr-rush dist/
           cp LICENSE config.example.yaml README.ko.md dist/
+          cp -R presets dist/
           tar -czf tixr-rush-${{ matrix.target }}.tar.gz -C dist .
       - uses: actions/upload-artifact@v7
         with:
