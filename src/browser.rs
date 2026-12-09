@@ -163,11 +163,18 @@ pub fn window_state(port: u16, id: &str, event: &str, checkout: bool) -> &'stati
     "elsewhere"
 }
 
+const PROFILE_PAGE: &str = "https://www.tixr.com/home/profile";
+
+pub fn open_account(port: u16) -> Result<()> {
+    Browser::chrome(port)?.call("Target.createTarget", json!({"url":PROFILE_PAGE}))?;
+    Ok(())
+}
+
 pub fn account_state(port: u16) -> Result<String> {
     let mut chrome = Browser::chrome(port)?;
     let target = chrome.call(
         "Target.createTarget",
-        json!({"url":"https://www.tixr.com/home/profile", "background":true}),
+        json!({"url":PROFILE_PAGE, "background":true}),
     )?;
     let id = target["targetId"].as_str().context("계정 확인 탭 없음")?;
     let result = (|| -> Result<String> {
@@ -451,6 +458,8 @@ mod tests {
             include_str!("../assets/account.js")
         );
         assert_eq!(page.eval(&script).unwrap(), "loading");
+        page.eval(r#"document.body.innerHTML='<iframe srcdoc="" src="https://captcha.invalid/"></iframe>'"#).unwrap();
+        assert_eq!(page.eval(&script).unwrap(), "challenge");
         page.eval("document.body.innerHTML='<button action=login>Log In</button>'")
             .unwrap();
         assert_eq!(page.eval(&script).unwrap(), "signed_out");

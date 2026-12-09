@@ -137,6 +137,8 @@ fn start_health_checks(shared: Shared, port: u16) -> mpsc::SyncSender<()> {
             if changed {
                 desktop_warning(if current == "signed_out" {
                     "Tixr 로그인이 필요합니다. 예매 창에서 로그인하세요."
+                } else if current == "challenge" {
+                    "Tixr 사람 확인이 필요합니다. 제어창의 계정 화면 열기를 누르세요."
                 } else {
                     "Tixr 로그인 상태를 확인할 수 없습니다. 예매 창을 확인하세요."
                 });
@@ -294,6 +296,14 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
             send_response(request, 413, "{}".into(), "application/json");
             continue;
         }
+        if request.url() == "/api/account" {
+            let (code, data) = match browser::open_account(cfg.chrome_debug_port) {
+                Ok(()) => (200, json!({"ok":true})),
+                Err(_) => (400, json!({"error":"예매용 Chrome을 먼저 열어 주세요."})),
+            };
+            send_response(request, code, data.to_string(), "application/json");
+            continue;
+        }
         if request.url() == "/api/new-window" {
             let (reply, answer) = mpsc::channel();
             sender.send(Command::NewWindow(reply))?;
@@ -376,6 +386,13 @@ mod tests {
         let sale = chrono::DateTime::parse_from_rfc3339("2026-12-09T23:00:00+09:00")
             .unwrap()
             .timestamp_millis();
+        let mut initial =
+            serde_json::to_value(super::State::new(&crate::config::Config::default())).unwrap();
+        initial["presets"] = serde_json::json!([]);
+        initial["now_ms"] = serde_json::json!(sale - 12_000);
+        initial["target_ms"] = serde_json::json!(sale);
+        let clock = page.eval(&format!("window.requestAnimationFrame=()=>0;render({initial});document.getElementById('clock').textContent")).unwrap();
+        assert!(clock.as_str().unwrap().starts_with("00:00:"));
         for (now, expected_clock, expected_title) in [
             (sale - 90_061_007, "25:01:01.007", "오픈까지 남은 시간"),
             (sale - 1, "00:00:00.001", "오픈까지 남은 시간"),
