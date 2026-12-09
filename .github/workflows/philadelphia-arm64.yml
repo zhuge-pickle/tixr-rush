@@ -21,7 +21,8 @@ jobs:
           mkdir dist
           cp target/aarch64-apple-darwin/release/tixr-rush LICENSE config.example.yaml README.ko.md dist/
           cp -R presets dist/
-          lipo -verify_arch arm64 dist/tixr-rush
+          lipo dist/tixr-rush -verify_arch arm64
+          codesign --force --sign - dist/tixr-rush
           codesign --verify --verbose dist/tixr-rush
           vtool -show-build dist/tixr-rush | grep -E 'minos 13[.]0'
           test -s dist/presets/riftbound-2027-philadelphia.yaml
