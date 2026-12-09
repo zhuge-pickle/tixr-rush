@@ -2,7 +2,7 @@
 # 수동 설치는 attendee 값을 직접 채우세요. config.yaml은 절대 공유/커밋 금지.
 
 preset: riftbound-2027-madrid
-purchase: all  # standard | standard-main | all
+purchase: all  # standard | standard-main | standard-premium | all
 
 # event_url과 text는 프리셋에서 자동 적용됩니다. 필요할 때만 덮어쓰세요.
 

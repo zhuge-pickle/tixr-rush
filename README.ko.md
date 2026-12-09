@@ -28,9 +28,12 @@ purchase: all  # standard | standard-main | all
 
 - `standard`: Standard Admission만
 - `standard-main`: Standard Admission + Main Event
+- `standard-premium`: Standard Admission + Premium Upgrade
 - `all` (기본): Standard Admission + Main Event + Premium Upgrade
 
-`--setup`에서도 1/2/3으로 선택합니다. 구성은 한 장바구니에 순서대로 담고 결제 한 번으로 진행합니다. 제어창에는 선택한 항목만 표시합니다. 설정을 바꾼 후 제어창을 다시 실행하세요. `purchase`가 기존 `items.main_event`·`items.premium_upgrade`보다 우선합니다. `purchase`가 없는 이전 설정은 기존 구성을 유지합니다. 프리셋이 URL·시각·항목 문구를 제공하며 명시적으로 적은 값은 그대로 사용합니다.
+`tixr-rush` 대시보드에서 행사 프리셋을 선택하고 Standard·Main·Premium을 각각 체크한 뒤 **설정 저장 · 적용**을 누르세요. 참가자 정보, 예약 시각, Standard 수량, 새로고침 간격과 약관 옵션도 화면에서 수정합니다. 저장하면 config.yaml과 실행 중인 프로그램에 함께 반영되며 재시작할 필요가 없습니다. 추가 상품을 켜면 Standard도 자동 선택되고, Standard를 끄면 추가 상품도 해제됩니다. 저장 전에는 Standard가 필요합니다. 예약·장바구니 진행 중에는 설정 변경이 잠깁니다.
+
+`--setup`에서도 1/2/3/4로 선택합니다. 구성은 한 장바구니에 순서대로 담고 결제 한 번으로 진행합니다. 제어창에는 선택한 항목만 표시합니다. 파일을 외부 편집기로 직접 바꾼 경우에는 제어창을 다시 실행하세요. `purchase`가 기존 `items.main_event`·`items.premium_upgrade`보다 우선합니다. `purchase`가 없는 이전 설정은 기존 구성을 유지합니다. 프리셋이 URL·시각·항목 문구를 제공하며 명시적으로 적은 값은 그대로 사용합니다.
 
 ## 제어창
 

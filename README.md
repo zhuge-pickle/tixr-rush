@@ -14,3 +14,5 @@ The control window shows the Tixr server clock, NTP correction, countdown, and c
 See [한국어 설치·사용 안내](README.ko.md) and [AI setup prompt](AI_PROMPT.ko.md). macOS ARM64/Intel and Linux ARM64/x86_64 releases are available. MIT license.
 
 Default preset: `riftbound-2027-madrid`. In `~/.config/tixr-rush/config.yaml`, set `purchase: standard`, `purchase: standard-main`, or `purchase: all` (default). `--setup` also asks for this choice. Selected items share one cart and checkout.
+
+Edit the preset, individual ticket checkboxes, attendee details, time, and quantity directly in the dashboard. Save applies the configuration to disk and the running helper. Settings lock while a reservation or checkout is in progress. `standard-premium` is also supported.

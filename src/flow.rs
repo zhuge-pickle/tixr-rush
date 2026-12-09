@@ -31,6 +31,9 @@ pub struct State {
     pub selected: Vec<String>,
     pub plan: Vec<String>,
     pub preset: String,
+    pub settings: config::Settings,
+    pub settings_revision: u64,
+    pub settings_locked: bool,
     pub history: Vec<String>,
 }
 impl State {
@@ -50,6 +53,9 @@ impl State {
             selected: vec![],
             plan: cfg.plan(),
             preset: cfg.preset.clone(),
+            settings: cfg.settings(),
+            settings_revision: 0,
+            settings_locked: false,
             history: vec![],
         }
     }
@@ -109,6 +115,39 @@ pub struct Engine {
     irreversible: bool,
 }
 impl Engine {
+    pub fn update_settings(
+        &mut self,
+        settings: config::Settings,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        if self.shared.lock().unwrap().armed || self.in_builder || self.irreversible {
+            bail!(
+                "예약·주문 진행 중에는 설정을 변경할 수 없습니다. 예약을 중지하세요. 장바구니 선택을 시작했다면 상태를 확인한 뒤 앱을 다시 실행하세요."
+            );
+        }
+        let cfg = self.cfg.with_settings(settings)?;
+        let target_ms = clock::target(
+            &cfg.target_time,
+            self.shared.lock().unwrap().clock.offset_ms,
+        )?;
+        config::save(path, &cfg)?;
+        {
+            let mut state = self.shared.lock().unwrap();
+            state.settings = cfg.settings();
+            state.settings_revision += 1;
+            state.preset = cfg.preset.clone();
+            state.plan = cfg.plan();
+            state.target_ms = target_ms;
+            state.event_url = cfg.event_url.clone();
+        }
+        self.cfg = cfg;
+        status(
+            &self.shared,
+            "idle",
+            "설정 저장 완료 · 다음 예약에 적용됩니다",
+        );
+        Ok(())
+    }
     pub fn new(cfg: Config, shared: Shared) -> Result<Self> {
         let browser = Browser::connect(&cfg)?;
         let engine = Self {
@@ -154,6 +193,7 @@ impl Engine {
         }
         state.target_ms = target;
         state.armed = true;
+        state.settings_locked = true;
         state.paused = false;
         state.reload = reload;
         state.auto_pay = auto_pay;
@@ -174,6 +214,7 @@ impl Engine {
     }
     pub fn stop(&mut self) {
         let mut state = self.shared.lock().unwrap();
+        state.settings_locked = self.in_builder || self.irreversible;
         state.armed = false;
         state.paused = false;
         drop(state);
@@ -512,10 +553,54 @@ mod tests {
     }
     #[test]
     #[ignore = "requires TIXR_TEST_CHROME"]
+    fn dashboard_settings_save_atomically_and_lock_during_checkout() {
+        let (mut engine, _guard) = fixture_engine(include_str!("../tests/checkout.html"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let mut settings = engine.cfg.settings();
+        settings.main_event = false;
+        settings.premium_upgrade = false;
+        settings
+            .attendee
+            .insert("first_name".into(), "Updated".into());
+        engine.update_settings(settings.clone(), &path).unwrap();
+        assert_eq!(
+            config::load(&path).unwrap().plan(),
+            vec!["Standard Admission"]
+        );
+        assert_eq!(engine.cfg.attendee["first_name"], "Updated");
+        assert_eq!(
+            engine.shared.lock().unwrap().plan,
+            vec!["Standard Admission"]
+        );
+        assert_eq!(engine.shared.lock().unwrap().settings_revision, 1);
+        let saved = std::fs::read(&path).unwrap();
+        settings.standard = false;
+        assert!(engine.update_settings(settings.clone(), &path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        settings.standard = true;
+        engine.arm(None, false, false).unwrap();
+        assert!(engine.shared.lock().unwrap().settings_locked);
+        assert!(engine.update_settings(settings.clone(), &path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        engine.stop();
+        assert!(!engine.shared.lock().unwrap().settings_locked);
+        settings.premium_upgrade = true;
+        engine.update_settings(settings.clone(), &path).unwrap();
+        assert_eq!(
+            config::load(&path).unwrap().purchase,
+            Some(config::Purchase::StandardPremium)
+        );
+        engine.in_builder = true;
+        assert!(engine.update_settings(settings, &path).is_err());
+    }
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
     fn purchase_modes_only_add_selected_items() {
         for (purchase, count) in [
             (config::Purchase::Standard, 1),
             (config::Purchase::StandardMain, 2),
+            (config::Purchase::StandardPremium, 2),
             (config::Purchase::All, 3),
         ] {
             let html = include_str!("../tests/checkout.html")

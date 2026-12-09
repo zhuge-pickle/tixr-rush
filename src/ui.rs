@@ -1,6 +1,6 @@
 use crate::{
     browser, clock,
-    config::Config,
+    config::{Config, Settings},
     flow::{self, Engine, Shared, State},
 };
 use anyhow::{Result, anyhow};
@@ -24,6 +24,10 @@ enum Command {
     Stop,
     Resume,
     Open,
+    Save {
+        settings: Box<Settings>,
+        reply: mpsc::Sender<std::result::Result<(), String>>,
+    },
 }
 #[derive(Default, Deserialize)]
 struct Arm {
@@ -82,6 +86,7 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
     let mut engine = Engine::new(cfg.clone(), shared.clone())?;
     let (sender, receiver) = mpsc::channel();
     let worker_state = shared.clone();
+    let worker_path = path.clone();
     thread::spawn(move || {
         loop {
             while let Ok(command) = receiver.try_recv() {
@@ -97,6 +102,12 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
                     }
                     Command::Resume => engine.resume(),
                     Command::Open => engine.browser.front(),
+                    Command::Save { settings, reply } => {
+                        let result = engine.update_settings(*settings, &worker_path);
+                        let _ =
+                            reply.send(result.as_ref().map(|_| ()).map_err(ToString::to_string));
+                        result
+                    }
                 };
                 if let Err(error) = result {
                     flow::status(&worker_state, "notice", error.to_string());
@@ -171,6 +182,26 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
         request.as_reader().take(4097).read_to_string(&mut body)?;
         if body.len() > 4096 {
             send_response(request, 413, "{}".into(), "application/json");
+            continue;
+        }
+        if request.url() == "/api/settings" {
+            let result: Result<()> = (|| {
+                let settings: Settings = serde_json::from_str(&body)?;
+                let (reply, answer) = mpsc::channel();
+                sender.send(Command::Save {
+                    settings: Box::new(settings),
+                    reply,
+                })?;
+                answer
+                    .recv_timeout(Duration::from_secs(15))
+                    .map_err(|_| anyhow!("저장 응답을 기다리고 있습니다. 화면 상태를 확인하세요."))?
+                    .map_err(|message| anyhow!(message))
+            })();
+            let (code, response) = match result {
+                Ok(()) => (200, json!({"ok":true})),
+                Err(error) => (400, json!({"error":error.to_string()})),
+            };
+            send_response(request, code, response.to_string(), "application/json");
             continue;
         }
         let result: Result<Command> = match request.url() {

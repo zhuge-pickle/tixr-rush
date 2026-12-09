@@ -21,7 +21,22 @@ struct Preset {
 pub enum Purchase {
     Standard,
     StandardMain,
+    StandardPremium,
     All,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Settings {
+    pub preset: String,
+    pub target_time: String,
+    pub standard: bool,
+    pub main_event: bool,
+    pub premium_upgrade: bool,
+    pub badge_qty: usize,
+    pub attendee: BTreeMap<String, String>,
+    pub accept_terms: bool,
+    pub skip_other_addons: bool,
+    pub reload_interval: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -172,9 +187,51 @@ pub fn load(path: &Path) -> Result<Config> {
 impl Config {
     pub fn apply_purchase(&mut self) {
         if let Some(purchase) = self.purchase {
-            self.items.main_event = purchase != Purchase::Standard;
-            self.items.premium_upgrade = purchase == Purchase::All;
+            self.items.main_event = matches!(purchase, Purchase::StandardMain | Purchase::All);
+            self.items.premium_upgrade =
+                matches!(purchase, Purchase::StandardPremium | Purchase::All);
         }
+    }
+    pub fn settings(&self) -> Settings {
+        Settings {
+            preset: self.preset.clone(),
+            target_time: self.target_time.clone(),
+            standard: true,
+            main_event: self.items.main_event,
+            premium_upgrade: self.items.premium_upgrade,
+            badge_qty: self.items.badge_qty,
+            attendee: self.attendee.clone(),
+            accept_terms: self.items.accept_terms,
+            skip_other_addons: self.items.skip_other_addons,
+            reload_interval: self.reload_interval,
+        }
+    }
+    pub fn with_settings(&self, settings: Settings) -> Result<Self> {
+        if !settings.standard {
+            bail!("Standard Admission이 필요합니다. 추가 상품도 Standard와 함께 선택하세요.");
+        }
+        let mut cfg = self.clone();
+        cfg.preset = settings.preset;
+        cfg.target_time = settings.target_time;
+        cfg.items.badge_qty = settings.badge_qty;
+        cfg.items.accept_terms = settings.accept_terms;
+        cfg.items.skip_other_addons = settings.skip_other_addons;
+        cfg.reload_interval = settings.reload_interval;
+        cfg.attendee = settings
+            .attendee
+            .into_iter()
+            .map(|(k, v)| (k, v.trim().to_string()))
+            .collect();
+        cfg.purchase = Some(match (settings.main_event, settings.premium_upgrade) {
+            (false, false) => Purchase::Standard,
+            (true, false) => Purchase::StandardMain,
+            (false, true) => Purchase::StandardPremium,
+            (true, true) => Purchase::All,
+        });
+        cfg.apply_purchase();
+        cfg.validate()?;
+        cfg.require_attendee()?;
+        Ok(cfg)
     }
     pub fn plan(&self) -> Vec<String> {
         let mut plan = vec!["Standard Admission".into()];
@@ -295,19 +352,23 @@ pub fn setup(path: &Path) -> Result<Config> {
         io::stdin().read_line(&mut answer)?;
         cfg.attendee.insert("phone".into(), answer.trim().into());
     }
-    let current = cfg.purchase.unwrap_or(if cfg.items.premium_upgrade {
-        Purchase::All
-    } else if cfg.items.main_event {
-        Purchase::StandardMain
-    } else {
-        Purchase::Standard
-    });
+    let current = cfg
+        .purchase
+        .unwrap_or(if cfg.items.premium_upgrade && cfg.items.main_event {
+            Purchase::All
+        } else if cfg.items.premium_upgrade {
+            Purchase::StandardPremium
+        } else if cfg.items.main_event {
+            Purchase::StandardMain
+        } else {
+            Purchase::Standard
+        });
     cfg.purchase = Some(current);
     if io::stdin().is_terminal() {
         println!("프리셋: Riftbound Regional Madrid 2027");
         loop {
             print!(
-                "구매 구성: 1) Standard  2) Standard + Main  3) 전체 (Enter: 현재 {:?}): ",
+                "구매 구성: 1) Standard  2) Standard + Main  3) 전체  4) Standard + Premium (Enter: 현재 {:?}): ",
                 current
             );
             io::stdout().flush()?;
@@ -320,8 +381,9 @@ pub fn setup(path: &Path) -> Result<Config> {
                 "1" | "standard" => Purchase::Standard,
                 "2" | "standard-main" => Purchase::StandardMain,
                 "3" | "all" => Purchase::All,
+                "4" | "standard-premium" => Purchase::StandardPremium,
                 _ => {
-                    println!("1, 2, 3 중 선택하세요.");
+                    println!("1, 2, 3, 4 중 선택하세요.");
                     continue;
                 }
             });

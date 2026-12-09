@@ -4,6 +4,8 @@
 <title>Tixr Rush · 예약 제어창</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;background:#101217;color:#edf0f6;font-size:14px}*{box-sizing:border-box}body{margin:0;padding:26px;max-width:720px;margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}.logo{font-size:22px;font-weight:800;letter-spacing:-.8px}.logo span{color:#b3f36e}.pill{font-size:11px;letter-spacing:.8px;color:#b3f36e;border:1px solid #485c32;padding:6px 10px;border-radius:20px}h1{font-size:12px;color:#a5adbd;font-weight:500;letter-spacing:.6px;margin:0 0 6px}.clock{font:600 clamp(35px,8vw,54px)/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:-2px;font-variant-numeric:tabular-nums}.clock small{font-size:.45em;color:#8792a4;letter-spacing:0}.muted{color:#8993a5;font-size:12px;line-height:1.7}.sync{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.box{background:#1b1f27;border:1px solid #2c3340;border-radius:14px;padding:19px;margin-top:18px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.countdown{font:600 25px ui-monospace,monospace;color:#b3f36e}.status{font-size:16px;font-weight:650;margin:8px 0;line-height:1.5}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#b3f36e;margin-right:7px}.items{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}.item{font-size:11px;border:1px solid #3c4454;border-radius:7px;padding:7px;color:#a5adbd}.item.done{color:#b3f36e;border-color:#6d8b48;background:#25321c}.item.current{border-color:#b3f36e;color:#edf0f6}input[type=datetime-local]{background:#101217;color:#edf0f6;border:1px solid #3c4454;border-radius:7px;padding:8px;font:inherit;max-width:100%}label.option{display:flex;gap:10px;align-items:center;padding:9px 0;cursor:pointer;font-size:13px}input[type=checkbox]{accent-color:#b3f36e;width:16px;height:16px}.actions{display:grid;grid-template-columns:1fr 110px;gap:10px;margin-top:18px}button{font:600 14px inherit;padding:13px 16px;border:1px solid #3c4454;border-radius:9px;cursor:pointer;background:#242a35;color:#edf0f6}button.primary{background:#b3f36e;color:#17200c;border-color:#b3f36e}button:disabled{opacity:.4;cursor:default}button.stop{color:#ffaaaa}button.link{background:none;border:none;padding:4px 0;color:#b7c4d9;font-size:12px}#resume{width:100%;margin-top:10px;background:#665020;border-color:#997a38}details{margin-top:18px}summary{color:#8993a5;font-size:12px;cursor:pointer}pre{font-size:11px;line-height:1.7;white-space:pre-wrap;color:#a5adbd;max-height:180px;overflow:auto}footer{margin-top:20px;text-align:center;font-size:11px;color:#687487}#connection{color:#ffaaaa;min-height:18px;font-size:12px;margin-top:8px}.hidden{display:none!important}.warning{color:#ffc583}.settings{margin-top:15px;padding-top:12px;border-top:1px solid #303746}a{color:#b3f36e}
+
+select,input.editor{background:#101217;color:#edf0f6;border:1px solid #3c4454;border-radius:7px;padding:9px;font:inherit;width:100%}.field{display:grid;gap:6px;font-size:12px;color:#a5adbd}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.ticket{display:flex;align-items:center;gap:10px;padding:9px 0}.ticket small{display:block;color:#8993a5;font-size:11px;margin-top:3px}.save-row{display:flex;align-items:center;gap:12px;margin-top:16px}.save-row button{white-space:nowrap}.save-note{font-size:12px;color:#8993a5;line-height:1.5}#settings-result{color:#b3f36e}#settings-result.error{color:#ffaaaa}@media(max-width:480px){.fields{grid-template-columns:1fr}.save-row{align-items:flex-start}}
 </style>
 <header><div class="logo">tixr<span>rush</span></div><span class="pill">LOCAL · RUST</span></header>
 <h1>TIXR 서버 기준 시각 · KST</h1>
@@ -12,7 +14,24 @@
 <div class="box">
   <div class="row"><span class="muted">오픈까지</span><span class="countdown" id="remaining">--:--:--</span></div>
   <div class="row" style="margin-top:14px"><label for="target" class="muted">예약 시각 (한국)</label><input id="target" type="datetime-local" step="1"></div>
-  <div class="muted" id="preset" style="margin-top:14px"></div><div class="items" id="items"></div>
+  <div style="margin-top:18px"><label class="field">행사 프리셋<select id="preset-choice"><option value="riftbound-2027-madrid">Riftbound Regional Madrid 2027</option></select></label></div>
+  <div style="margin-top:12px">
+    <label class="ticket"><input type="checkbox" id="ticket-standard"><span>Standard Admission<small>기본 입장권 · 추가 상품 구매에 필요</small></span></label>
+    <label class="ticket"><input type="checkbox" id="ticket-main"><span>Main Event<small>Standard Admission 필요</small></span></label>
+    <label class="ticket"><input type="checkbox" id="ticket-premium"><span>Premium Upgrade<small>Standard Admission 필요</small></span></label>
+  </div>
+  <details><summary>참가자 정보 · 수량 · 추가 설정 수정</summary><div class="fields">
+    <label class="field">영문 이름<input class="editor" id="first-name" autocomplete="given-name"></label>
+    <label class="field">영문 성<input class="editor" id="last-name" autocomplete="family-name"></label>
+    <label class="field">티켓 이메일<input class="editor" id="email" type="email" autocomplete="email"></label>
+    <label class="field">전화번호<input class="editor" id="phone" type="tel" autocomplete="tel"></label>
+    <label class="field">Riot ID<input class="editor" id="riot-id" placeholder="Name#TAG"></label>
+    <label class="field">Play Riftbound 이메일<input class="editor" id="play-email" type="email"></label>
+    <label class="field">Standard 수량<input class="editor" id="badge-qty" type="number" min="1" max="20" step="1"></label>
+    <label class="field">새로고침 간격 (초)<input class="editor" id="reload-interval" type="number" min="1" step="0.5"></label>
+  </div><label class="option"><input id="accept-terms" type="checkbox">약관 동의 자동 체크</label><label class="option"><input id="skip-addons" type="checkbox">선택하지 않은 추가 상품 건너뛰기</label></details>
+  <div class="save-row"><button id="save-settings" disabled>설정 저장 · 적용</button><span class="save-note" id="settings-result" aria-live="polite">설정을 불러오는 중…</span></div>
+  <div class="items" id="items"></div>
 </div>
 <div class="box">
   <div class="row"><span class="muted"><span class="dot"></span>현재 상태</span><button class="link" id="open">예매 페이지 보기 ↗</button></div>
@@ -30,25 +49,34 @@
 <details><summary>최근 진행 기록 · 설정 파일</summary><pre id="history"></pre><div class="muted" id="config"></div></details>
 <footer>제어창을 닫으면 예약이 중지됩니다. 예매 Chrome은 유지됩니다.</footer>
 <script>
-const $=id=>document.getElementById(id);let token=location.hash.slice(1)||sessionStorage.getItem('tixr-token'),state=null,anchor=null,initialized=false,busy=false;
+const $=id=>document.getElementById(id);
+let token=location.hash.slice(1)||sessionStorage.getItem('tixr-token'),state=null,anchor=null,busy=false,dirty=false,revision=-1,initialized=false;
+const fields=['target','preset-choice','ticket-standard','ticket-main','ticket-premium','first-name','last-name','email','phone','riot-id','play-email','badge-qty','reload-interval','accept-terms','skip-addons'];
+const attendeeFields={'first-name':'first_name','last-name':'last_name','email':'email','phone':'phone','riot-id':'riot_id','play-email':'play_riftbound_email'};
 if(token)sessionStorage.setItem('tixr-token',token);
 history.replaceState(null,'',location.pathname);
-async function api(path,body){const response=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Tixr-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!response.ok)throw Error('제어창 연결 실패 ('+response.status+')');return response.json()}
+async function api(path,body){const response=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Tixr-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let data;try{data=await response.json()}catch{}if(!response.ok)throw Error(data?.error||'제어창 연결 실패 ('+response.status+')');return data}
 const koreanDate=ms=>new Date(ms+9*3600e3).toISOString();
-function render(s){state=s;anchor={server:s.now_ms,tick:performance.now()};if(!initialized){$('target').value=koreanDate(s.target_ms).slice(0,19);$('reload').checked=s.reload;$('autopay').checked=s.auto_pay;initialized=true;}
+function note(message,error=false){$('settings-result').textContent=message;$('settings-result').classList.toggle('error',error)}
+function controls(){if(!state)return;fields.forEach(id=>$(id).disabled=state.settings_locked||busy);$('save-settings').disabled=!dirty||state.settings_locked||busy;$('arm').disabled=state.armed||state.settings_locked||dirty||!state.clock.synced_at_ms||busy;$('stop').disabled=!state.armed;$('reload').disabled=state.armed||busy;$('autopay').disabled=state.armed||busy}
+function changed(){dirty=true;note('아직 저장하지 않은 변경사항이 있습니다.');controls()}
+function render(s){state=s;anchor={server:s.now_ms,tick:performance.now()};
+ if(!dirty&&revision!==s.settings_revision){const c=s.settings;$('target').value=koreanDate(s.target_ms).slice(0,19);$('preset-choice').value=c.preset;$('ticket-standard').checked=c.standard;$('ticket-main').checked=c.main_event;$('ticket-premium').checked=c.premium_upgrade;$('badge-qty').value=c.badge_qty;$('reload-interval').value=c.reload_interval;$('accept-terms').checked=c.accept_terms;$('skip-addons').checked=c.skip_other_addons;Object.entries(attendeeFields).forEach(([id,key])=>$(id).value=c.attendee[key]||'');if(!initialized){$('reload').checked=s.reload;$('autopay').checked=s.auto_pay;initialized=true}revision=s.settings_revision;note('저장된 설정 · 바로 수정할 수 있습니다.');}
  $('status').textContent=s.message;$('page').textContent=(s.page.state==='captcha'?'사람 확인 필요':s.page.state==='queue'?'대기열':s.page.badge?.soon||s.page.experience?.soon?'판매 시작 전 · Available Soon':'페이지 연결됨')+' · '+(s.page.login||'로그인 확인 중');
- $('precision').textContent=s.clock.server_offset_ms===null?'서버 Date 동기화 안 됨 · '+(s.clock.source||'대기 중'):'Tixr Date 헤더 · 오차 약 ±0.5초';
- $('ntp').textContent=s.clock.ntp_offset_ms===null?'NTP 사용 불가':'NTP '+(s.clock.ntp_offset_ms/1000).toFixed(3)+'s';
- $('arm').disabled=s.armed||!s.clock.synced_at_ms||busy;$('arm').textContent=s.armed?'예약 / 진행 중':'자동 구매 예약';$('stop').disabled=!s.armed;
- $('target').disabled=s.armed;$('reload').disabled=s.armed;$('autopay').disabled=s.armed;
- $('resume').classList.toggle('hidden',!s.paused);$('history').textContent=s.history.join('\n');$('config').textContent=s.config_path;
- $('preset').textContent=s.preset;$('items').replaceChildren(...s.plan.map((name,i)=>{const el=document.createElement('span');el.className='item'+(s.selected.includes(name)?' done':'');el.textContent=(i+1)+'. '+name;return el;}));
- $('paynote').textContent=$('autopay').checked?'선택한 구성으로 실제 결제 버튼까지 누릅니다. 주문 결과는 브라우저에서 확인하세요.':'기본 설정은 결제 직전 정지입니다. 마지막 결제는 직접 확인합니다.';$('paynote').classList.toggle('warning',$('autopay').checked);
+ $('precision').textContent=s.clock.server_offset_ms===null?'서버 Date 동기화 안 됨 · '+(s.clock.source||'대기 중'):'Tixr Date 헤더 · 오차 약 ±0.5초';$('ntp').textContent=s.clock.ntp_offset_ms===null?'NTP 사용 불가':'NTP '+(s.clock.ntp_offset_ms/1000).toFixed(3)+'s';
+ $('arm').textContent=s.armed?'예약 / 진행 중':'자동 구매 예약';$('resume').classList.toggle('hidden',!s.paused);$('history').textContent=s.history.join('\n');$('config').textContent=s.config_path;
+ $('items').replaceChildren(...s.plan.map((name,i)=>{const el=document.createElement('span');el.className='item'+(s.selected.includes(name)?' done':'');el.textContent=(i+1)+'. '+name;return el;}));
+ $('paynote').textContent=$('autopay').checked?'선택한 구성으로 실제 결제 버튼까지 누릅니다. 주문 결과는 브라우저에서 확인하세요.':'기본 설정은 결제 직전 정지입니다. 마지막 결제는 직접 확인합니다.';$('paynote').classList.toggle('warning',$('autopay').checked);if(s.settings_locked)note('예약·주문 진행 중에는 설정을 수정할 수 없습니다.');controls();
 }
 function draw(){if(state&&anchor){const local=anchor.server+performance.now()-anchor.tick;const offset=state.clock.server_offset_ms??state.clock.offset_ms;const t=koreanDate(local+offset);$('clock').innerHTML=t.slice(11,19)+'<small>.'+t.slice(20,23)+'</small>';const rem=Math.max(0,state.target_ms-local-state.clock.offset_ms);let seconds=Math.ceil(rem/1000);$('remaining').textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');}requestAnimationFrame(draw)}
-async function poll(){try{const s=await api('status');$('connection').textContent='';render(s);}catch(e){$('connection').textContent='연결 끊김 · 자동 진행 상태를 확인하세요';$('arm').disabled=true;}setTimeout(poll,500)}
-async function command(path,body={}){busy=true;try{await api(path,body)}catch(e){$('connection').textContent=e.message}finally{busy=false}}
-$('arm').onclick=async()=>{if(!$('target').value){$('connection').textContent='예약 시각을 입력하세요';return}if($('autopay').checked&&!confirm('최종 결제까지 자동으로 진행합니다. 실제 금액이 청구될 수 있습니다. 이 모드로 예약할까요?'))return;const target=$('target').value;await command('arm',{target:(target.length===16?target+':00':target)+'+09:00',reload:$('reload').checked,auto_pay:$('autopay').checked})};
+async function poll(){try{const s=await api('status');$('connection').textContent='';render(s)}catch(e){$('connection').textContent='연결 끊김 · 자동 진행 상태를 확인하세요';$('arm').disabled=true}setTimeout(poll,500)}
+async function command(path,body={}){busy=true;controls();try{await api(path,body)}catch(e){$('connection').textContent=e.message}finally{busy=false;controls()}}
+function targetValue(){const value=$('target').value;if(!value)throw Error('예약 시각을 입력하세요');return(value.length===16?value+':00':value)+'+09:00'}
+fields.forEach(id=>$(id).addEventListener('input',changed));
+$('ticket-standard').onchange=()=>{if(!$('ticket-standard').checked){$('ticket-main').checked=false;$('ticket-premium').checked=false}changed()};
+['ticket-main','ticket-premium'].forEach(id=>$(id).onchange=()=>{if($(id).checked)$('ticket-standard').checked=true;changed()});
+$('save-settings').onclick=async()=>{if(!state||busy)return;busy=true;controls();try{if(!$('ticket-standard').checked)throw Error('Standard Admission을 선택하세요.');const attendee={...state.settings.attendee};Object.entries(attendeeFields).forEach(([id,key])=>attendee[key]=$(id).value.trim());await api('settings',{preset:$('preset-choice').value,target_time:targetValue(),standard:$('ticket-standard').checked,main_event:$('ticket-main').checked,premium_upgrade:$('ticket-premium').checked,badge_qty:Number($('badge-qty').value),attendee,accept_terms:$('accept-terms').checked,skip_other_addons:$('skip-addons').checked,reload_interval:Number($('reload-interval').value)});dirty=false;revision=-1;render(await api('status'));note('저장 완료 · config.yaml과 다음 예약에 적용했습니다.')}catch(e){note(e.message,true)}finally{busy=false;controls()}};
+$('arm').onclick=async()=>{if(dirty){note('변경한 설정을 먼저 저장하세요.',true);return}if($('autopay').checked&&!confirm('최종 결제까지 자동으로 진행합니다. 실제 금액이 청구될 수 있습니다. 이 모드로 예약할까요?'))return;try{await command('arm',{target:targetValue(),reload:$('reload').checked,auto_pay:$('autopay').checked})}catch(e){$('connection').textContent=e.message}};
 $('stop').onclick=()=>command('stop');$('resume').onclick=()=>command('resume');$('open').onclick=()=>command('open');$('autopay').onchange=()=>{if(state)render(state)};
 poll();draw();
 </script>

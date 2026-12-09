@@ -300,14 +300,17 @@ pub mod testing {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
-        let guard = ChromeGuard {
+        let mut guard = ChromeGuard {
             child,
             _profile: profile,
         };
         let active = guard._profile.path().join("DevToolsActivePort");
-        for _ in 0..100 {
+        for _ in 0..600 {
             if active.exists() {
                 break;
+            }
+            if let Some(status) = guard.child.try_wait()? {
+                bail!("테스트 Chrome이 준비되기 전에 종료되었습니다: {status}");
             }
             thread::sleep(Duration::from_millis(100));
         }
@@ -316,7 +319,16 @@ pub mod testing {
             .next()
             .context("포트 없음")?
             .parse()?;
-        let pages = targets(port)?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let pages = loop {
+            match targets(port) {
+                Ok(pages) if pages.iter().any(|p| p.kind == "page") => break pages,
+                result if Instant::now() >= deadline => {
+                    bail!("테스트 Chrome 탭 준비 시간 초과: {result:?}");
+                }
+                _ => thread::sleep(Duration::from_millis(200)),
+            }
+        };
         let target = pages
             .iter()
             .find(|p| p.kind == "page")

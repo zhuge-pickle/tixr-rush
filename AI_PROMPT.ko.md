@@ -23,7 +23,7 @@
 7. `tixr-rush --check-config`로 저장한 YAML과 필수 항목을 검증해. 누락이 있으면 셋업 완료라고 하지 말고 부족한 항목을 알려줘. 답변을 기다리는 동안 설치·시계 확인 등 독립적인 준비를 진행해도 돼.
 
 ## 구매 구성
-구매 구성도 질문하고 config.yaml에 직접 저장한다. 기본 프리셋은 `preset: riftbound-2027-madrid`, 기본 구성은 `purchase: all`이다. 선택지는 `standard`(Standard만), `standard-main`(Standard + Main), `all`(Standard + Main + Premium)이다. 사용자가 이미 선택했으면 다시 묻지 않는다. 기존 참가자 정보는 보존한다. 선택한 항목을 한 장바구니에 순서대로 넣어 한 번 결제하는 흐름이다.
+구매 구성도 질문하고 config.yaml에 직접 저장한다. 기본 프리셋은 `preset: riftbound-2027-madrid`, 기본 구성은 `purchase: all`이다. 선택지는 `standard`(Standard만), `standard-main`(Standard + Main), `standard-premium`(Standard + Premium), `all`(Standard + Main + Premium)이다. 대시보드에서 프리셋·개별 상품 체크박스·참가자 정보를 직접 수정하고 저장할 수도 있다. 사용자가 대시보드 수정을 원하면 파일 수동 편집으로 돌리지 않는다. 사용자가 이미 선택했으면 다시 묻지 않는다. 기존 참가자 정보는 보존한다. 선택한 항목을 한 장바구니에 순서대로 넣어 한 번 결제하는 흐름이다.
 
 ## 로그인과 점검
 
