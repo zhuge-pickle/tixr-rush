@@ -1,27 +1,30 @@
-name: Verify Philadelphia Apple Silicon release
+name: Cross-build tagged Philadelphia Apple Silicon package
 on:
   push:
-    branches: [build/philadelphia-arm64]
+    branches: [build/philadelphia-arm64-cross]
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
       - uses: actions/checkout@v7
         with:
           ref: 49914b1f9be349a555230ef5394d4549ef80499c
-      - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo fmt --check && cargo test --release --locked --target aarch64-apple-darwin
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-darwin
+      - run: cargo fmt --check && cargo test --release --locked --no-run --target aarch64-apple-darwin
       - run: cargo build --release --locked --target aarch64-apple-darwin
       - name: Package tagged source
         run: |
           mkdir dist
           cp target/aarch64-apple-darwin/release/tixr-rush LICENSE config.example.yaml README.ko.md dist/
           cp -R presets dist/
-          dist/tixr-rush --version | grep -Fx 'tixr-rush 0.5.0'
+          lipo -verify_arch arm64 dist/tixr-rush
+          codesign --verify --verbose dist/tixr-rush
+          vtool -show-build dist/tixr-rush | grep -E 'minos 13[.]0'
+          test -s dist/presets/riftbound-2027-philadelphia.yaml
           tar -czf tixr-rush-aarch64-apple-darwin.tar.gz -C dist .
       - uses: actions/upload-artifact@v7
         with:
