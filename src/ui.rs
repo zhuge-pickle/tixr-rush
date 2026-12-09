@@ -1,6 +1,6 @@
 use crate::{
     browser, clock,
-    config::{Config, Settings},
+    config::{self, Config, Settings},
     flow::{self, Engine, Shared, State},
 };
 use anyhow::{Result, anyhow};
@@ -136,6 +136,11 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
     browser::open_control(&cfg, &ui_url)?;
     println!("제어창이 열렸습니다. 예약 버튼을 눌러 시작하세요. 종료: Ctrl+C");
     println!("설정: {}", path.display());
+    let mut presets = Vec::new();
+    for id in config::PRESET_IDS {
+        let preset = config::preset(id)?;
+        presets.push(json!({"id":id, "name":preset.name, "target_time":preset.target_time}));
+    }
     let mut last_client = Instant::now();
     loop {
         let Some(mut request) = server
@@ -171,6 +176,7 @@ pub fn serve(cfg: Config, path: PathBuf, reload: bool, auto_pay: bool) -> Result
         if request.url() == "/api/status" && request.method() == &Method::Get {
             let mut value = serde_json::to_value(&*shared.lock().unwrap())?;
             value["now_ms"] = json!(clock::now_ms());
+            value["presets"] = json!(presets);
             send_response(request, 200, value.to_string(), "application/json");
             continue;
         }

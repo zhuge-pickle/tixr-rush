@@ -1,13 +1,13 @@
 # config.yaml이 없을 때만 복사하세요. AI 셋업은 채팅으로 정보를 질문한 뒤 AI가 저장합니다.
 # 수동 설치는 attendee 값을 직접 채우세요. config.yaml은 절대 공유/커밋 금지.
 
-preset: riftbound-2027-madrid
+preset: riftbound-2027-madrid  # 또는 riftbound-2027-philadelphia
 purchase: all  # standard | standard-main | standard-premium | all
 
 # event_url과 text는 프리셋에서 자동 적용됩니다. 필요할 때만 덮어쓰세요.
 
 # 판매 오픈 시각 (KST 17:00 = 마드리드 09:00 CET)
-target_time: "2026-12-09T17:00:00+09:00"
+# target_time: "2026-12-09T17:00:00+09:00"  # 직접 지정할 때만
 lead_seconds: 2          # 오픈 N초 전부터 새로고침 시작
 reload_interval: 2.0     # 새로고침 간격(초). 1.0 미만으로는 내려가지 않음 (과도한 요청 = 봇 차단 위험)
 max_reloads: 400         # 안전장치

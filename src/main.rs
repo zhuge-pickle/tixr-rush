@@ -16,6 +16,12 @@ use std::path::PathBuf;
 struct Args {
     #[arg(long, env = "TIXR_RUSH_CONFIG")]
     config: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "config",
+        help = "행사별 설정 파일로 실행 (예: riftbound-2027-philadelphia)"
+    )]
+    preset: Option<String>,
     #[arg(long, conflicts_with_all = ["dry_run", "clock_only", "check_config", "cli"])]
     setup: bool,
     #[arg(long, help = "클릭 없이 실제 페이지·시계·로그인 상태 점검")]
@@ -51,6 +57,10 @@ fn run() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&clock::sync())?);
         return Ok(());
     }
+    let path = match args.preset {
+        Some(id) => config::event_config(&path, &id)?,
+        None => path,
+    };
     let mut cfg = if args.setup {
         config::setup(&path)?
     } else {

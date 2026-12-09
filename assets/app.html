@@ -14,7 +14,7 @@ select,input.editor{background:#101217;color:#edf0f6;border:1px solid #3c4454;bo
 <div class="box">
   <div class="row"><span class="muted">오픈까지</span><span class="countdown" id="remaining">--:--:--</span></div>
   <div class="row" style="margin-top:14px"><label for="target" class="muted">예약 시각 (한국)</label><input id="target" type="datetime-local" step="1"></div>
-  <div style="margin-top:18px"><label class="field">행사 프리셋<select id="preset-choice"><option value="riftbound-2027-madrid">Riftbound Regional Madrid 2027</option></select></label></div>
+  <div style="margin-top:18px"><label class="field">행사 프리셋<select id="preset-choice"></select></label></div>
   <div style="margin-top:12px">
     <label class="ticket"><input type="checkbox" id="ticket-standard"><span>Standard Admission<small>기본 입장권 · 추가 상품 구매에 필요</small></span></label>
     <label class="ticket"><input type="checkbox" id="ticket-main"><span>Main Event<small>Standard Admission 필요</small></span></label>
@@ -61,6 +61,9 @@ function note(message,error=false){$('settings-result').textContent=message;$('s
 function controls(){if(!state)return;fields.forEach(id=>$(id).disabled=state.settings_locked||busy);$('save-settings').disabled=!dirty||state.settings_locked||busy;$('arm').disabled=state.armed||state.settings_locked||dirty||!state.clock.synced_at_ms||busy;$('stop').disabled=!state.armed;$('reload').disabled=state.armed||busy;$('autopay').disabled=state.armed||busy}
 function changed(){dirty=true;note('아직 저장하지 않은 변경사항이 있습니다.');controls()}
 function render(s){state=s;anchor={server:s.now_ms,tick:performance.now()};
+ if(!initialized){
+   $('preset-choice').replaceChildren(...s.presets.map(p=>new Option(p.name,p.id)));
+ }
  if(!dirty&&revision!==s.settings_revision){const c=s.settings;$('target').value=koreanDate(s.target_ms).slice(0,19);$('preset-choice').value=c.preset;$('ticket-standard').checked=c.standard;$('ticket-main').checked=c.main_event;$('ticket-premium').checked=c.premium_upgrade;$('badge-qty').value=c.badge_qty;$('reload-interval').value=c.reload_interval;$('accept-terms').checked=c.accept_terms;$('skip-addons').checked=c.skip_other_addons;Object.entries(attendeeFields).forEach(([id,key])=>$(id).value=c.attendee[key]||'');if(!initialized){$('reload').checked=s.reload;$('autopay').checked=s.auto_pay;initialized=true}revision=s.settings_revision;note('저장된 설정 · 바로 수정할 수 있습니다.');}
  $('status').textContent=s.message;$('page').textContent=(s.page.state==='captcha'?'사람 확인 필요':s.page.state==='queue'?'대기열':s.page.badge?.soon||s.page.experience?.soon?'판매 시작 전 · Available Soon':'페이지 연결됨')+' · '+(s.page.login||'로그인 확인 중');
  $('precision').textContent=s.clock.server_offset_ms===null?'서버 Date 동기화 안 됨 · '+(s.clock.source||'대기 중'):'Tixr Date 헤더 · 오차 약 ±0.5초';$('ntp').textContent=s.clock.ntp_offset_ms===null?'NTP 사용 불가':'NTP '+(s.clock.ntp_offset_ms/1000).toFixed(3)+'s';
@@ -73,6 +76,12 @@ async function poll(){try{const s=await api('status');$('connection').textConten
 async function command(path,body={}){busy=true;controls();try{await api(path,body)}catch(e){$('connection').textContent=e.message}finally{busy=false;controls()}}
 function targetValue(){const value=$('target').value;if(!value)throw Error('예약 시각을 입력하세요');return(value.length===16?value+':00':value)+'+09:00'}
 fields.forEach(id=>$(id).addEventListener('input',changed));
+$('preset-choice').onchange=()=>{
+ const preset=state.presets.find(p=>p.id===$('preset-choice').value);
+ const target=preset.id===state.preset?state.target_ms:Date.parse(preset.target_time);
+ $('target').value=koreanDate(target).slice(0,19);
+ changed();
+};
 $('ticket-standard').onchange=()=>{if(!$('ticket-standard').checked){$('ticket-main').checked=false;$('ticket-premium').checked=false}changed()};
 ['ticket-main','ticket-premium'].forEach(id=>$(id).onchange=()=>{if($(id).checked)$('ticket-standard').checked=true;changed()});
 $('save-settings').onclick=async()=>{if(!state||busy)return;busy=true;controls();try{if(!$('ticket-standard').checked)throw Error('Standard Admission을 선택하세요.');const attendee={...state.settings.attendee};Object.entries(attendeeFields).forEach(([id,key])=>attendee[key]=$(id).value.trim());await api('settings',{preset:$('preset-choice').value,target_time:targetValue(),standard:$('ticket-standard').checked,main_event:$('ticket-main').checked,premium_upgrade:$('ticket-premium').checked,badge_qty:Number($('badge-qty').value),attendee,accept_terms:$('accept-terms').checked,skip_other_addons:$('skip-addons').checked,reload_interval:Number($('reload-interval').value)});dirty=false;revision=-1;render(await api('status'));note('저장 완료 · config.yaml과 다음 예약에 적용했습니다.')}catch(e){note(e.message,true)}finally{busy=false;controls()}};

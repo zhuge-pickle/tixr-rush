@@ -9,11 +9,24 @@ use std::{
 pub const TEMPLATE: &str = include_str!("../config.example.yaml");
 pub const DEFAULT_PRESET: &str = "riftbound-2027-madrid";
 
-#[derive(Deserialize)]
-struct Preset {
+pub const PHILADELPHIA: &str = "riftbound-2027-philadelphia";
+pub const PRESET_IDS: [&str; 2] = [DEFAULT_PRESET, PHILADELPHIA];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
     event_url: String,
-    target_time: String,
+    pub target_time: String,
     text: Text,
+}
+
+pub fn preset(id: &str) -> Result<Preset> {
+    let data = match id {
+        DEFAULT_PRESET => include_str!("../presets/riftbound-2027-madrid.yaml"),
+        PHILADELPHIA => include_str!("../presets/riftbound-2027-philadelphia.yaml"),
+        _ => bail!("지원하지 않는 프리셋: {id}"),
+    };
+    Ok(serde_yaml_ng::from_str(data)?)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,9 +116,7 @@ impl Default for Text {
 }
 impl Default for Config {
     fn default() -> Self {
-        let preset: Preset =
-            serde_yaml_ng::from_str(include_str!("../presets/riftbound-2027-madrid.yaml"))
-                .expect("bundled preset must be valid");
+        let preset = preset(DEFAULT_PRESET).expect("valid Madrid preset");
         Self {
             preset: DEFAULT_PRESET.into(),
             purchase: None,
@@ -179,7 +190,41 @@ pub fn load(path: &Path) -> Result<Config> {
             path.display()
         )
     })?;
-    let mut cfg: Config = serde_yaml_ng::from_str(&data).context("config.yaml 형식 오류")?;
+    let mut document: serde_yaml_ng::Mapping =
+        serde_yaml_ng::from_str(&data).context("config.yaml 형식 오류")?;
+    let id = document
+        .get("preset")
+        .and_then(|v| v.as_str())
+        .unwrap_or(DEFAULT_PRESET);
+    // Older versions persisted every Madrid default in the user's file. If only
+    // the preset key changes, discard values that still belong to the old event.
+    let defaults = preset(id)?;
+    if let Some(old) = PRESET_IDS
+        .iter()
+        .filter(|other| **other != id)
+        .map(|other| preset(other))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .find(|p| {
+            document
+                .get("event_url")
+                .and_then(|v| v.as_str())
+                .is_some_and(|url| url.split('?').next() == p.event_url.split('?').next())
+        })
+    {
+        document.remove("event_url");
+        if document.get("target_time").and_then(|v| v.as_str()) == Some(&old.target_time) {
+            document.remove("target_time");
+        }
+    }
+    for (key, value) in [
+        ("event_url", defaults.event_url.into()),
+        ("target_time", defaults.target_time.into()),
+        ("text", serde_yaml_ng::to_value(defaults.text)?),
+    ] {
+        document.entry(key.into()).or_insert(value);
+    }
+    let mut cfg: Config = serde_yaml_ng::from_value(document.into())?;
     cfg.apply_purchase();
     cfg.validate()?;
     Ok(cfg)
@@ -211,7 +256,12 @@ impl Config {
             bail!("Standard Admission이 필요합니다. 추가 상품도 Standard와 함께 선택하세요.");
         }
         let mut cfg = self.clone();
-        cfg.preset = settings.preset;
+        if cfg.preset != settings.preset {
+            let selected = preset(&settings.preset)?;
+            cfg.event_url = selected.event_url;
+            cfg.text = selected.text;
+            cfg.preset = settings.preset;
+        }
         cfg.target_time = settings.target_time;
         cfg.items.badge_qty = settings.badge_qty;
         cfg.items.accept_terms = settings.accept_terms;
@@ -244,11 +294,8 @@ impl Config {
         plan
     }
     pub fn validate(&self) -> Result<()> {
-        if self.preset != DEFAULT_PRESET {
-            bail!(
-                "지원하지 않는 preset: {} (사용 가능: {DEFAULT_PRESET})",
-                self.preset
-            );
+        if !PRESET_IDS.contains(&self.preset.as_str()) {
+            bail!("지원하지 않는 프리셋: {}", self.preset);
         }
         let u = url::Url::parse(&self.event_url)?;
         if u.scheme() != "https" || u.host_str() != Some("www.tixr.com") {
@@ -314,6 +361,28 @@ pub fn save(path: &Path, cfg: &Config) -> Result<()> {
     Ok(())
 }
 
+/// Keep each additional event's editable file alongside the default configuration.
+pub fn event_config(base: &Path, id: &str) -> Result<PathBuf> {
+    let selected = preset(id)?;
+    let path = base.with_file_name(format!("{id}.yaml"));
+    if path.exists() {
+        if load(&path)?.preset != id {
+            bail!(
+                "{}에 다른 행사가 저장되어 있습니다. --config로 확인하세요.",
+                path.display()
+            );
+        }
+        return Ok(path);
+    }
+    let mut cfg = load(base)?;
+    cfg.preset = id.into();
+    cfg.event_url = selected.event_url;
+    cfg.target_time = selected.target_time;
+    cfg.text = selected.text;
+    save(&path, &cfg)?;
+    Ok(path)
+}
+
 pub fn setup(path: &Path) -> Result<Config> {
     let mut cfg = if path.exists() {
         load(path)?
@@ -365,7 +434,7 @@ pub fn setup(path: &Path) -> Result<Config> {
         });
     cfg.purchase = Some(current);
     if io::stdin().is_terminal() {
-        println!("프리셋: Riftbound Regional Madrid 2027");
+        println!("프리셋: {}", preset(&cfg.preset)?.name);
         loop {
             print!(
                 "구매 구성: 1) Standard  2) Standard + Main  3) 전체  4) Standard + Premium (Enter: 현재 {:?}): ",
@@ -399,6 +468,27 @@ pub fn setup(path: &Path) -> Result<Config> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn philadelphia_uses_its_own_collection_time_and_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("config.yaml");
+        let madrid = Config::default();
+        save(&base, &madrid).unwrap();
+        let bytes = std::fs::read(&base).unwrap();
+        let path = event_config(&base, PHILADELPHIA).unwrap();
+        let cfg = load(&path).unwrap();
+        assert!(cfg.event_url.contains("216831?sort=RECOMMENDED&COL=22439"));
+        assert_eq!(cfg.target_time, "2026-12-09T23:00:00+09:00");
+        assert_eq!(std::fs::read(&base).unwrap(), bytes);
+        let edited = std::str::from_utf8(&bytes)
+            .unwrap()
+            .replace(DEFAULT_PRESET, PHILADELPHIA);
+        std::fs::write(&path, edited).unwrap();
+        assert_eq!(load(&path).unwrap().event_url, cfg.event_url);
+        assert_eq!(load(&path).unwrap().target_time, cfg.target_time);
+        std::fs::write(&path, format!("preset: {PHILADELPHIA}\n")).unwrap();
+        assert_eq!(load(&path).unwrap().target_time, cfg.target_time);
+    }
     #[test]
     fn preset_and_purchase_modes_resolve_without_changing_legacy_choices() {
         let dir = tempfile::tempdir().unwrap();

@@ -103,37 +103,64 @@ fn is_tixr(url: &str) -> bool {
         .and_then(|u| u.host_str().map(str::to_owned))
         .is_some_and(|h| h == "tixr.com" || h.ends_with(".tixr.com"))
 }
+fn matches_event_page(event: &url::Url, candidate: &str) -> bool {
+    let Ok(tab) = url::Url::parse(candidate) else {
+        return false;
+    };
+    if tab.origin() != event.origin() || tab.path() != event.path() {
+        return false;
+    }
+    let collection = event.query_pairs().find(|(key, _)| key == "COL");
+    collection.is_none_or(|pair| tab.query_pairs().any(|candidate| candidate == pair))
+}
+
 pub struct Browser {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     seq: u64,
     port: u16,
     id: String,
     known: HashSet<String>,
+    event_url: Option<url::Url>,
 }
 impl Browser {
     pub fn connect(cfg: &Config) -> Result<Self> {
         ensure(cfg, &cfg.event_url)?;
         let pages = targets(cfg.chrome_debug_port)?;
-        let target = pages
+        let event_url = url::Url::parse(&cfg.event_url)?;
+        let existing = pages
             .iter()
-            .find(|p| {
-                p.kind == "page" && p.url.split('?').next() == cfg.event_url.split('?').next()
-            })
-            .or_else(|| pages.iter().find(|p| p.kind == "page" && is_tixr(&p.url)))
-            .or_else(|| {
+            .find(|page| page.kind == "page" && matches_event_page(&event_url, &page.url));
+        let mut browser = if let Some(target) = existing {
+            Self::from_target(
+                target,
+                cfg.chrome_debug_port,
+                pages.iter().map(|p| p.id.clone()).collect(),
+            )?
+        } else {
+            // Opening a new event must leave the other event's tab and cart intact.
+            let mut endpoint = url::Url::parse(&format!(
+                "http://127.0.0.1:{}/json/new",
+                cfg.chrome_debug_port
+            ))?;
+            endpoint.set_query(Some("about:blank"));
+            let target: Target = clock::agent(5)
+                .put(endpoint.as_str())
+                .send_empty()?
+                .body_mut()
+                .read_json()?;
+            let mut browser = Self::from_target(
+                &target,
+                cfg.chrome_debug_port,
                 pages
                     .iter()
-                    .find(|p| p.kind == "page" && !p.url.starts_with("http://127.0.0.1:"))
-            })
-            .context("예매 탭을 찾지 못했습니다")?;
-        let mut browser = Self::from_target(
-            target,
-            cfg.chrome_debug_port,
-            pages.iter().map(|p| p.id.clone()).collect(),
-        )?;
-        if target.url.split('?').next() != cfg.event_url.split('?').next() {
+                    .map(|p| p.id.clone())
+                    .chain(std::iter::once(target.id.clone()))
+                    .collect(),
+            )?;
             browser.navigate(&cfg.event_url)?;
-        }
+            browser
+        };
+        browser.event_url = Some(event_url);
         Ok(browser)
     }
     fn from_target(target: &Target, port: u16, known: HashSet<String>) -> Result<Self> {
@@ -152,6 +179,7 @@ impl Browser {
             port,
             id: target.id.clone(),
             known,
+            event_url: None,
         };
         browser.call("Page.enable", json!({}))?;
         browser.call("Runtime.enable", json!({}))?;
@@ -198,6 +226,14 @@ impl Browser {
             serde_json::to_string(method)?,
             args
         );
+        if let Some(event) = self
+            .event_url
+            .as_ref()
+            .filter(|_| matches!(method, "action" | "finalClick"))
+        {
+            let path = serde_json::to_string(event.path())?;
+            return self.eval(&format!("(()=>{{if(location.protocol!=='https:' || !/(^|[.])tixr[.]com$/.test(location.hostname) || (location.pathname.includes('/events/') && location.pathname!=={path}))throw Error('Wrong event tab');return {expression};}})()"));
+        }
         self.eval(&expression)
     }
     pub fn navigate(&mut self, url: &str) -> Result<()> {
@@ -228,13 +264,31 @@ impl Browser {
     }
     pub fn follow_new_tab(&mut self) -> Result<()> {
         let pages = targets(self.port)?;
-        let fresh = pages
+        let candidates: Vec<_> = pages
             .iter()
-            .find(|p| p.kind == "page" && !self.known.contains(&p.id) && is_tixr(&p.url));
-        self.known.extend(pages.iter().map(|p| p.id.clone()));
-        if let Some(target) = fresh {
-            *self = Self::from_target(target, self.port, self.known.clone())?;
+            .filter(|p| p.kind == "page" && !self.known.contains(&p.id) && is_tixr(&p.url))
+            .collect();
+        if !candidates.is_empty() {
+            let info = self.call("Target.getTargets", json!({}))?;
+            let fresh = candidates.into_iter().find(|page| {
+                info["targetInfos"].as_array().is_some_and(|targets| {
+                    targets
+                        .iter()
+                        .any(|t| t["targetId"] == page.id && t["openerId"] == self.id)
+                })
+            });
+            if let Some(target) = fresh {
+                let mut next = Self::from_target(target, self.port, self.known.clone())?;
+                next.event_url = self.event_url.clone();
+                *self = next;
+            }
         }
+        self.known.extend(
+            pages
+                .iter()
+                .filter(|page| !page.url.is_empty() && page.url != "about:blank")
+                .map(|page| page.id.clone()),
+        );
         if !pages.iter().any(|p| p.id == self.id) {
             bail!("예매 탭이 닫혔습니다. 앱을 다시 실행하세요.");
         }
@@ -267,6 +321,22 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selects_only_the_requested_event_and_collection() {
+        let desired = url::Url::parse("https://www.tixr.com/groups/us/events/phila?COL=2").unwrap();
+        assert!(matches_event_page(
+            &desired,
+            "https://www.tixr.com/groups/us/events/phila?A=L&COL=2"
+        ));
+        assert!(!matches_event_page(
+            &desired,
+            "https://www.tixr.com/groups/eu/events/madrid?COL=2"
+        ));
+        assert!(!matches_event_page(
+            &desired,
+            "https://www.tixr.com/groups/us/events/phila?COL=3"
+        ));
+    }
     #[test]
     fn checks_real_tixr_hostname() {
         assert!(is_tixr("https://www.tixr.com/a"));

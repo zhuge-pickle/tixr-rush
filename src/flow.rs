@@ -130,7 +130,15 @@ impl Engine {
             &cfg.target_time,
             self.shared.lock().unwrap().clock.offset_ms,
         )?;
+        let browser = if cfg.event_url != self.cfg.event_url {
+            Some(Browser::connect(&cfg)?)
+        } else {
+            None
+        };
         config::save(path, &cfg)?;
+        if let Some(browser) = browser {
+            self.browser = browser;
+        }
         {
             let mut state = self.shared.lock().unwrap();
             state.settings = cfg.settings();
