@@ -1,0 +1,29 @@
+name: Verify Philadelphia Apple Silicon release
+on:
+  push:
+    branches: [build/philadelphia-arm64]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 49914b1f9be349a555230ef5394d4549ef80499c
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo fmt --check && cargo test --release --locked --target aarch64-apple-darwin
+      - run: cargo build --release --locked --target aarch64-apple-darwin
+      - name: Package tagged source
+        run: |
+          mkdir dist
+          cp target/aarch64-apple-darwin/release/tixr-rush LICENSE config.example.yaml README.ko.md dist/
+          cp -R presets dist/
+          dist/tixr-rush --version | grep -Fx 'tixr-rush 0.5.0'
+          tar -czf tixr-rush-aarch64-apple-darwin.tar.gz -C dist .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tixr-rush-aarch64-apple-darwin
+          path: tixr-rush-aarch64-apple-darwin.tar.gz
