@@ -27,7 +27,7 @@
     return {found:true, soon};
   }
   function snapshot(args) {
-    return {state:state(), url:location.href, title:document.title, experience:experience(args.experience_card), badge:experience(args.badge), side_events:/side events/i.test(document.body?.innerText || ''), login:clickable(/^\s*(log ?in|sign ?in)\s*$/i) ? '로그인 필요' : '로그인 추정 (화면 확인 필요)'};
+    return {state:state(), url:location.href, title:document.title, confirmed:/your order is confirmed/i.test(document.body?.innerText || ''), experience:experience(args.experience_card), badge:experience('^(?:'+args.badge+')'), side_events:/side events/i.test(document.body?.innerText || ''), login:clickable(/^\s*(log ?in|sign ?in)\s*$/i) ? '로그인 필요' : '로그인 추정 (화면 확인 필요)'};
   }
   function setValue(e, value) {
     const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : e instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -40,16 +40,16 @@
     const mapping=[['play_riftbound_email',/play ?riftbound|riftbound.*e-?mail/i],['riot_id',/riot ?(id|account|name)|game name|riot/i],['first_name',/first ?name|given name/i],['last_name',/last ?name|surname|family name/i],['full_name',/(full|will ?call|attendee|badge|ticket ?holder).{0,12}name|^\s*name\s*\*?$/i],['email',/e-?mail/i],['phone',/phone|mobile/i]];
     let changed=false;
     for (const e of document.querySelectorAll('input,textarea')) {
-      if (!visible(e) || !enabled(e) || e.readOnly || e.value || !['text','email','tel','textarea',''].includes(e.type)) continue;
+      if (!visible(e) || !enabled(e) || e.readOnly || !['text','email','tel','textarea',''].includes(e.type)) continue;
       const label=[...(e.labels || [])].map(l=>l.innerText).join(' ')+' '+(e.getAttribute('aria-label')||'')+' '+(e.placeholder||'');
       if (/card|credit|password|security code|cvv|cvc|otp/i.test(label)) continue;
       const entry=mapping.find(([,re])=>re.test(label));
-      if (entry && values[entry[0]]) { setValue(e,values[entry[0]]); changed=true; }
+      if (entry && values[entry[0]] && e.value!==String(values[entry[0]])) { setValue(e,values[entry[0]]); changed=true; }
     }
     return changed;
   }
   function selectItem({pattern,others,qty}) {
-    const re=new RegExp(pattern,'i');
+    const re=new RegExp('^(?:'+pattern+')','i');
     const leaves=leavesFor(re).filter(e=>!e.closest('.text-content'));
     for (const leaf of leaves.slice(0,6)) {
       let container=leaf.parentElement;

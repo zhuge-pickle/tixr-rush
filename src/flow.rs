@@ -235,6 +235,13 @@ impl Engine {
         let snapshot = self.snapshot()?;
         self.shared.lock().unwrap().page = snapshot.clone();
         let state = self.shared.lock().unwrap().clone();
+        if self.irreversible && state.phase == "submitted" && snapshot["confirmed"] == true {
+            status(
+                &self.shared,
+                "complete",
+                "주문 완료 화면 확인됨 · Wallet에서 주문 내용을 확인하세요",
+            );
+        }
         if !state.armed || state.paused {
             return Ok(());
         }
@@ -600,5 +607,49 @@ mod tests {
         engine.tick().unwrap();
         assert_eq!(engine.shared.lock().unwrap().phase, "ready_to_pay");
         assert_ne!(engine.browser.eval("window.paid").unwrap(), true);
+    }
+
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn attendee_config_replaces_prefill_but_not_card_details() {
+        let (mut engine, _guard) = fixture_engine(
+            "<html><body><label>First name<input id='name' value='Old name'></label><label>Name on card<input id='card' value='Keep card name'></label></body></html>",
+        );
+        assert!(
+            engine
+                .action(json!({"kind":"fill","attendee":engine.cfg.attendee}))
+                .unwrap()
+        );
+        assert_eq!(
+            engine
+                .browser
+                .eval("document.getElementById('name').value")
+                .unwrap(),
+            "Test"
+        );
+        assert_eq!(
+            engine
+                .browser
+                .eval("document.getElementById('card').value")
+                .unwrap(),
+            "Keep card name"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn prerequisite_note_is_not_the_badge_card() {
+        let (mut engine, _guard) = fixture_engine(
+            "<html><body><div class='item'><div class='name'>Main Event *Must have Standard Admission to purchase</div><input type='number' value='0'></div></body></html>",
+        );
+        assert_eq!(engine.snapshot().unwrap()["badge"]["found"], false);
+        assert!(!engine.action(json!({"kind":"item","pattern":"standard admission","others":["main event"],"qty":1})).unwrap());
+        assert_eq!(
+            engine
+                .browser
+                .eval("document.querySelector('input').value")
+                .unwrap(),
+            "0"
+        );
     }
 }

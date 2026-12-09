@@ -1,6 +1,6 @@
 [package]
 name = "tixr-rush"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Local Tixr checkout helper with a server clock and control window"
