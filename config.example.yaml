@@ -1,4 +1,5 @@
-# cp config.example.yaml config.yaml  후 값을 채우세요. (config.yaml 은 절대 공유/커밋 금지)
+# config.yaml이 없을 때만 복사하세요. AI 셋업은 채팅으로 정보를 질문한 뒤 AI가 저장합니다.
+# 수동 설치는 attendee 값을 직접 채우세요. config.yaml은 절대 공유/커밋 금지.
 
 event_url: "https://www.tixr.com/groups/riftboundeu/events/riftbound-regional-madrid-216312"
 

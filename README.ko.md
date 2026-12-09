@@ -3,6 +3,7 @@
 **English summary:** `tixr-rush` is a macOS helper that attaches to your own Google Chrome (a dedicated, pre-logged-in profile) over CDP and helps you check out timed ticket drops on Tixr. It syncs the clock (SNTP + the Tixr `Date` header), waits until the configured on-sale time, reloads at most once per second (or not at all with `--no-reload`, where you press F5 yourself), detects when "Build Your Experience" opens, selects the configured items by text, fills attendee fields from a local `config.yaml`, and **stops right before the final Pay button** unless you pass `--auto-pay`. It stops and alerts you on DataDome challenges or waiting rooms; it never solves or bypasses captchas, calls hidden APIs, or runs parallel sessions. Automation may violate Tixr's Terms of Use — use at your own risk. Local-AI prompt: [`AI_PROMPT.ko.md`](AI_PROMPT.ko.md). License: MIT.
 
 > 🤖 **맥북의 로컬 AI(Claude Code / Cursor)에게 맡기려면 → [`AI_PROMPT.ko.md`](AI_PROMPT.ko.md) 내용을 붙여넣으세요.**
+> AI가 필요한 참가자 정보를 채팅으로 질문하고 `config.yaml`에 직접 저장합니다. 영문 이름·성, 티켓 이메일, Riot ID, Play Riftbound 이메일이 필요하며 전화번호는 선택입니다. 로그인과 카드 등록은 브라우저에서 직접 진행하세요.
 
 오픈: **2026-12-09 17:00:00 KST** (마드리드 09:00 CET). 구성: Standard Admission 배지 1 + Main Event + Premium Experience Upgrade.
 스크립트는 **결제 버튼 직전까지** 진행하고 멈춥니다(기본). 마지막 클릭은 본인이.
@@ -12,9 +13,10 @@
 cd ~/tixr-rush            # 압축 푼 폴더
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt     # playwright, pyyaml  (브라우저 다운로드 불필요: 내 Chrome 사용)
-cp config.example.yaml config.yaml  # 이름/이메일/Riot ID/Play Riftbound 이메일 채우기
+test -f config.yaml || cp config.example.yaml config.yaml  # 기존 설정 보존
 ```
 Chrome 이 `/Applications/Google Chrome.app` 에 설치돼 있어야 합니다.
+AI에게 셋업을 맡긴 경우 질문에 답하면 AI가 참가자 정보를 저장·검증합니다. 수동 설치라면 `config.yaml`의 `attendee:`를 직접 채우세요. `config.yaml`에는 개인정보가 들어가므로 공유하거나 커밋하지 마세요.
 
 ## 1. 오늘 타임라인
 | 시각(KST) | 할 일 |
