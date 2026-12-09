@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tixr Rush · 예약 제어창</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;background:#101217;color:#edf0f6;font-size:14px}*{box-sizing:border-box}body{margin:0;padding:26px;max-width:720px;margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}.logo{font-size:22px;font-weight:800;letter-spacing:-.8px}.logo span{color:#b3f36e}.pill{font-size:11px;letter-spacing:.8px;color:#b3f36e;border:1px solid #485c32;padding:6px 10px;border-radius:20px}h1{font-size:12px;color:#a5adbd;font-weight:500;letter-spacing:.6px;margin:0 0 6px}.clock{font:600 clamp(35px,8vw,54px)/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:-2px;font-variant-numeric:tabular-nums}.clock small{font-size:.45em;color:#8792a4;letter-spacing:0}.muted{color:#8993a5;font-size:12px;line-height:1.7}.sync{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.box{background:#1b1f27;border:1px solid #2c3340;border-radius:14px;padding:19px;margin-top:18px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.countdown{font:600 25px ui-monospace,monospace;color:#b3f36e}.status{font-size:16px;font-weight:650;margin:8px 0;line-height:1.5}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#b3f36e;margin-right:7px}.items{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}.item{font-size:11px;border:1px solid #3c4454;border-radius:7px;padding:7px;color:#a5adbd}.item.done{color:#b3f36e;border-color:#6d8b48;background:#25321c}.item.current{border-color:#b3f36e;color:#edf0f6}input[type=datetime-local]{background:#101217;color:#edf0f6;border:1px solid #3c4454;border-radius:7px;padding:8px;font:inherit;max-width:100%}label.option{display:flex;gap:10px;align-items:center;padding:9px 0;cursor:pointer;font-size:13px}input[type=checkbox]{accent-color:#b3f36e;width:16px;height:16px}.actions{display:grid;grid-template-columns:1fr 110px;gap:10px;margin-top:18px}button{font:600 14px inherit;padding:13px 16px;border:1px solid #3c4454;border-radius:9px;cursor:pointer;background:#242a35;color:#edf0f6}button.primary{background:#b3f36e;color:#17200c;border-color:#b3f36e}button:disabled{opacity:.4;cursor:default}button.stop{color:#ffaaaa}button.link{background:none;border:none;padding:4px 0;color:#b7c4d9;font-size:12px}#resume{width:100%;margin-top:10px;background:#665020;border-color:#997a38}details{margin-top:18px}summary{color:#8993a5;font-size:12px;cursor:pointer}pre{font-size:11px;line-height:1.7;white-space:pre-wrap;color:#a5adbd;max-height:180px;overflow:auto}footer{margin-top:20px;text-align:center;font-size:11px;color:#687487}#connection{color:#ffaaaa;min-height:18px;font-size:12px;margin-top:8px}.hidden{display:none!important}.warning{color:#ffc583}.settings{margin-top:15px;padding-top:12px;border-top:1px solid #303746}a{color:#b3f36e}
+</style>
+<header><div class="logo">tixr<span>rush</span></div><span class="pill">LOCAL · RUST</span></header>
+<h1>TIXR 서버 기준 시각 · KST</h1>
+<div class="clock" id="clock">--:--:--<small>.---</small></div>
+<div class="sync"><span class="muted" id="precision">서버 시간 동기화 중…</span><span class="muted" id="ntp">NTP —</span></div>
+<div class="box">
+  <div class="row"><span class="muted">오픈까지</span><span class="countdown" id="remaining">--:--:--</span></div>
+  <div class="row" style="margin-top:14px"><label for="target" class="muted">예약 시각 (한국)</label><input id="target" type="datetime-local" step="1"></div>
+  <div class="items" id="items"><span class="item">1. Standard Admission</span><span class="item">2. Main Event</span><span class="item">3. Premium Upgrade</span></div>
+</div>
+<div class="box">
+  <div class="row"><span class="muted"><span class="dot"></span>현재 상태</span><button class="link" id="open">예매 페이지 보기 ↗</button></div>
+  <div class="status" id="status" aria-live="polite">브라우저 연결 중</div>
+  <div class="muted" id="page">페이지 상태 확인 중</div>
+  <div class="settings">
+    <label class="option"><input id="reload" type="checkbox">자동 새로고침 <span class="muted">기본 끔 · 직접 F5</span></label>
+    <label class="option"><input id="autopay" type="checkbox">최종 결제까지 자동 실행</label>
+    <div class="muted" id="paynote">기본 설정은 결제 직전 정지입니다. 마지막 결제는 직접 확인합니다.</div>
+  </div>
+  <div class="actions"><button class="primary" id="arm" disabled>자동 구매 예약</button><button class="stop" id="stop" disabled>중지</button></div>
+  <button class="hidden" id="resume">직접 해결했음 · 재개</button>
+  <div id="connection" aria-live="polite"></div>
+</div>
+<details><summary>최근 진행 기록 · 설정 파일</summary><pre id="history"></pre><div class="muted" id="config"></div></details>
+<footer>제어창을 닫으면 예약이 중지됩니다. 예매 Chrome은 유지됩니다.</footer>
+<script>
+const $=id=>document.getElementById(id);let token=location.hash.slice(1)||sessionStorage.getItem('tixr-token'),state=null,anchor=null,initialized=false,busy=false;
+if(token)sessionStorage.setItem('tixr-token',token);
+history.replaceState(null,'',location.pathname);
+async function api(path,body){const response=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Tixr-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!response.ok)throw Error('제어창 연결 실패 ('+response.status+')');return response.json()}
+const koreanDate=ms=>new Date(ms+9*3600e3).toISOString();
+function render(s){state=s;anchor={server:s.now_ms,tick:performance.now()};if(!initialized){$('target').value=koreanDate(s.target_ms).slice(0,19);$('reload').checked=s.reload;$('autopay').checked=s.auto_pay;initialized=true;}
+ $('status').textContent=s.message;$('page').textContent=(s.page.state==='captcha'?'사람 확인 필요':s.page.state==='queue'?'대기열':s.page.badge?.soon||s.page.experience?.soon?'판매 시작 전 · Available Soon':'페이지 연결됨')+' · '+(s.page.login||'로그인 확인 중');
+ $('precision').textContent=s.clock.server_offset_ms===null?'서버 Date 동기화 안 됨 · '+(s.clock.source||'대기 중'):'Tixr Date 헤더 · 오차 약 ±0.5초';
+ $('ntp').textContent=s.clock.ntp_offset_ms===null?'NTP 사용 불가':'NTP '+(s.clock.ntp_offset_ms/1000).toFixed(3)+'s';
+ $('arm').disabled=s.armed||!s.clock.synced_at_ms||busy;$('arm').textContent=s.armed?'예약 / 진행 중':'자동 구매 예약';$('stop').disabled=!s.armed;
+ $('target').disabled=s.armed;$('reload').disabled=s.armed;$('autopay').disabled=s.armed;
+ $('resume').classList.toggle('hidden',!s.paused);$('history').textContent=s.history.join('\n');$('config').textContent=s.config_path;
+ [...$('items').children].forEach((el,i)=>{const names=['Standard Admission','Main Event','Premium Upgrade'];el.classList.toggle('done',s.selected.includes(names[i]));});
+ $('paynote').textContent=$('autopay').checked?'선택한 구성으로 실제 결제 버튼까지 누릅니다. 주문 결과는 브라우저에서 확인하세요.':'기본 설정은 결제 직전 정지입니다. 마지막 결제는 직접 확인합니다.';$('paynote').classList.toggle('warning',$('autopay').checked);
+}
+function draw(){if(state&&anchor){const local=anchor.server+performance.now()-anchor.tick;const offset=state.clock.server_offset_ms??state.clock.offset_ms;const t=koreanDate(local+offset);$('clock').innerHTML=t.slice(11,19)+'<small>.'+t.slice(20,23)+'</small>';const rem=Math.max(0,state.target_ms-local-state.clock.offset_ms);let seconds=Math.ceil(rem/1000);$('remaining').textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');}requestAnimationFrame(draw)}
+async function poll(){try{const s=await api('status');$('connection').textContent='';render(s);}catch(e){$('connection').textContent='연결 끊김 · 자동 진행 상태를 확인하세요';$('arm').disabled=true;}setTimeout(poll,500)}
+async function command(path,body={}){busy=true;try{await api(path,body)}catch(e){$('connection').textContent=e.message}finally{busy=false}}
+$('arm').onclick=async()=>{if(!$('target').value){$('connection').textContent='예약 시각을 입력하세요';return}if($('autopay').checked&&!confirm('최종 결제까지 자동으로 진행합니다. 실제 금액이 청구될 수 있습니다. 이 모드로 예약할까요?'))return;const target=$('target').value;await command('arm',{target:(target.length===16?target+':00':target)+'+09:00',reload:$('reload').checked,auto_pay:$('autopay').checked})};
+$('stop').onclick=()=>command('stop');$('resume').onclick=()=>command('resume');$('open').onclick=()=>command('open');$('autopay').onchange=()=>{if(state)render(state)};
+poll();draw();
+</script>
+</html>

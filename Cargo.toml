@@ -1,0 +1,29 @@
+[package]
+name = "tixr-rush"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Local Tixr checkout helper with a server clock and control window"
+license = "MIT"
+repository = "https://github.com/zhuge-pickle/tixr-rush"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+ctrlc = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+tempfile = "3"
+tiny_http = "0.12"
+tungstenite = "0.29"
+ureq = { version = "3", features = ["json"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+

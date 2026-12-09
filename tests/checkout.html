@@ -1,0 +1,12 @@
+<!doctype html><html><body>
+<h1>Build Your Experience</h1>
+<div id="items">
+  <div class="item"><div class="name">Standard Admission</div><input aria-label="Badge quantity" type="number" value="0" onchange="record('Standard Admission',this.value)"></div>
+  <div class="item"><div class="name">Premium Upgrade *Must have Standard Admission to purchase</div><input aria-label="Premium quantity" type="number" value="0" disabled onchange="record('Premium Upgrade',this.value)"></div>
+  <div class="item"><div class="name">Main Event *Must have Standard Admission to purchase</div><input aria-label="Main quantity" type="number" value="0" disabled onchange="record('Main Event',this.value)"></div>
+  <label>First name<input id="first"></label><label>Email<input id="email" type="email"></label>
+  <button onclick="nextStage()">Continue</button>
+</div>
+<a href="/purchase-policy">Purchase policy</a>
+<script>window.changes=[];window.paid=0;function record(name,value){if(Number(value)>0&&!changes.includes(name))changes.push(name);if(name==='Standard Admission')document.querySelector('[aria-label="Main quantity"]').disabled=false;if(name==='Main Event')document.querySelector('[aria-label="Premium quantity"]').disabled=false;}function nextStage(){if(changes.length===3){document.getElementById('items').innerHTML='<button id="pay">Pay now</button>';document.getElementById('pay').onclick=()=>window.paid++;}}</script>
+</body></html>

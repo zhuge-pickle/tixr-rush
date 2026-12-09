@@ -1,0 +1,294 @@
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::{self, IsTerminal, Write},
+    path::{Path, PathBuf},
+};
+
+pub const TEMPLATE: &str = include_str!("../config.example.yaml");
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub event_url: String,
+    pub target_time: String,
+    pub lead_seconds: f64,
+    pub reload_interval: f64,
+    pub max_reloads: usize,
+    pub step_timeout: f64,
+    pub max_total_seconds: f64,
+    pub profile_dir: String,
+    pub chrome_debug_port: u16,
+    pub chrome_path: Option<String>,
+    pub chrome_extra_args: Vec<String>,
+    pub items: Items,
+    pub attendee: BTreeMap<String, String>,
+    pub text: Text,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml_ng::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Items {
+    pub badge_qty: usize,
+    pub main_event: bool,
+    pub premium_upgrade: bool,
+    pub skip_other_addons: bool,
+    pub accept_terms: bool,
+}
+impl Default for Items {
+    fn default() -> Self {
+        Self {
+            badge_qty: 1,
+            main_event: true,
+            premium_upgrade: true,
+            skip_other_addons: true,
+            accept_terms: true,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Text {
+    pub experience_card: String,
+    pub badge: String,
+    pub main_event: String,
+    pub premium: String,
+}
+impl Default for Text {
+    fn default() -> Self {
+        Self {
+            experience_card: "build your experience".into(),
+            badge: "standard admission".into(),
+            main_event: "main event".into(),
+            premium: "premium (experience|upgrade)".into(),
+        }
+    }
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            event_url:
+                "https://www.tixr.com/groups/riftboundeu/events/riftbound-regional-madrid-216312"
+                    .into(),
+            target_time: "2026-12-09T17:00:00+09:00".into(),
+            lead_seconds: 2.0,
+            reload_interval: 2.0,
+            max_reloads: 400,
+            step_timeout: 20.0,
+            max_total_seconds: 900.0,
+            profile_dir: "~/.tixr-rush-profile".into(),
+            chrome_debug_port: 9222,
+            chrome_path: None,
+            chrome_extra_args: vec![],
+            items: Items::default(),
+            attendee: BTreeMap::new(),
+            text: Text::default(),
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
+pub const REQUIRED: [(&str, &str); 5] = [
+    ("first_name", "여권 기준 영문 이름 (First name)"),
+    ("last_name", "여권 기준 영문 성 (Last name)"),
+    ("email", "티켓 수령 이메일"),
+    ("riot_id", "Riot ID (Name#TAG)"),
+    (
+        "play_riftbound_email",
+        "Play Riftbound 이메일 (위 이메일과 같으면 동일)",
+    ),
+];
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+pub fn expand(s: &str) -> PathBuf {
+    if let Some(rest) = s.strip_prefix("~/") {
+        home().join(rest)
+    } else {
+        PathBuf::from(s)
+    }
+}
+pub fn default_path() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"))
+        .join("tixr-rush/config.yaml")
+}
+pub fn log_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/state"))
+        .join("tixr-rush/logs")
+}
+pub fn private_dir(path: &Path) -> Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+pub fn load(path: &Path) -> Result<Config> {
+    let data = std::fs::read_to_string(path).with_context(|| {
+        format!(
+            "{} 없음. 먼저 tixr-rush --setup 을 실행하세요.",
+            path.display()
+        )
+    })?;
+    let cfg: Config = serde_yaml_ng::from_str(&data).context("config.yaml 형식 오류")?;
+    cfg.validate()?;
+    Ok(cfg)
+}
+impl Config {
+    pub fn validate(&self) -> Result<()> {
+        let u = url::Url::parse(&self.event_url)?;
+        if u.scheme() != "https" || u.host_str() != Some("www.tixr.com") {
+            bail!("event_url은 https://www.tixr.com/ 주소여야 합니다.");
+        }
+        if !self.reload_interval.is_finite() || self.reload_interval < 1.0 {
+            bail!("reload_interval은 최소 1초입니다.");
+        }
+        if !(1..=20).contains(&self.items.badge_qty) {
+            bail!("badge_qty는 1~20이어야 합니다.");
+        }
+        if !self.step_timeout.is_finite()
+            || self.step_timeout <= 0.0
+            || !self.max_total_seconds.is_finite()
+            || self.max_total_seconds <= 0.0
+        {
+            bail!("시간 제한은 양수여야 합니다.");
+        }
+        if !self.lead_seconds.is_finite() || self.lead_seconds < 0.0 || self.chrome_debug_port == 0
+        {
+            bail!("lead_seconds 또는 chrome_debug_port가 잘못되었습니다.");
+        }
+        Ok(())
+    }
+    pub fn missing(&self) -> Vec<&'static str> {
+        REQUIRED
+            .iter()
+            .filter(|(k, _)| self.attendee.get(*k).is_none_or(|v| v.trim().is_empty()))
+            .map(|(k, _)| *k)
+            .collect()
+    }
+    pub fn require_attendee(&self) -> Result<()> {
+        let missing = self.missing();
+        if !missing.is_empty() {
+            bail!(
+                "참가자 정보 누락: {}. tixr-rush --setup 으로 입력하세요.",
+                missing.join(", ")
+            );
+        }
+        Ok(())
+    }
+}
+
+pub fn save(path: &Path, cfg: &Config) -> Result<()> {
+    cfg.validate()?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if !parent.exists() {
+        private_dir(parent)?;
+    }
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(serde_yaml_ng::to_string(cfg)?.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+pub fn setup(path: &Path) -> Result<Config> {
+    let mut cfg = if path.exists() {
+        load(path)?
+    } else {
+        serde_yaml_ng::from_str(TEMPLATE)?
+    };
+    if !cfg.missing().is_empty() && !io::stdin().is_terminal() {
+        bail!(
+            "참가자 정보가 필요합니다. 터미널에서 --setup을 실행하거나 AI에게 정보를 알려주세요. 설정 경로: {}",
+            path.display()
+        );
+    }
+    println!("참가자 정보를 입력합니다. 비밀번호·카드 정보는 브라우저에서 직접 입력하세요.");
+    for (key, label) in REQUIRED {
+        while cfg.attendee.get(key).is_none_or(|v| v.trim().is_empty()) {
+            print!("{label}: ");
+            io::stdout().flush()?;
+            let mut answer = String::new();
+            if io::stdin().read_line(&mut answer)? == 0 {
+                bail!("입력이 종료되었습니다. 설정은 저장하지 않았습니다.");
+            }
+            let value = answer.trim();
+            let value = if key == "play_riftbound_email" && ["동일", "same", "="].contains(&value)
+            {
+                cfg.attendee.get("email").cloned().unwrap_or_default()
+            } else {
+                value.to_string()
+            };
+            cfg.attendee.insert(key.into(), value);
+        }
+    }
+    if cfg.attendee.get("phone").is_none_or(|v| v.is_empty()) && io::stdin().is_terminal() {
+        print!("전화번호 (선택, Enter로 생략): ");
+        io::stdout().flush()?;
+        let mut answer = String::new();
+        io::stdin().read_line(&mut answer)?;
+        cfg.attendee.insert("phone".into(), answer.trim().into());
+    }
+    save(path, &cfg)?;
+    println!("참가자 정보 저장 완료: {}", path.display());
+    Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn round_trip_keeps_strings_and_unknown_settings_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let mut cfg = Config::default();
+        for (key, _) in REQUIRED {
+            cfg.attendee.insert(key.into(), "Test#123".into());
+        }
+        cfg.attendee
+            .insert("phone".into(), "+82-10-0000-0000".into());
+        cfg.extra
+            .insert("custom".into(), serde_yaml_ng::Value::String("keep".into()));
+        save(&path, &cfg).unwrap();
+        let restored = load(&path).unwrap();
+        assert!(restored.missing().is_empty());
+        assert_eq!(restored.attendee, cfg.attendee);
+        assert_eq!(restored.extra, cfg.extra);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+    }
+    #[test]
+    fn example_is_valid_and_empty() {
+        let cfg: Config = serde_yaml_ng::from_str(TEMPLATE).unwrap();
+        cfg.validate().unwrap();
+        assert_eq!(cfg.missing().len(), 5);
+        assert!(cfg.attendee.values().all(String::is_empty));
+    }
+}

@@ -38,4 +38,4 @@ text:
   experience_card: "build your experience"
   badge: "standard admission"
   main_event: "main event"
-  premium: "premium experience"
+  premium: "premium (experience|upgrade)"

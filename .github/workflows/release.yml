@@ -1,0 +1,66 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Format and tests
+        run: cargo fmt --check && cargo test --locked
+      - name: Browser integration tests
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: TIXR_TEST_CHROME="$(command -v google-chrome)" cargo test --locked -- --ignored --test-threads=1
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/tixr-rush dist/
+          cp LICENSE config.example.yaml README.ko.md dist/
+          tar -czf tixr-rush-${{ matrix.target }}.tar.gz -C dist .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tixr-rush-${{ matrix.target }}
+          path: tixr-rush-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+          gh release create "$RELEASE_TAG" *.tar.gz SHA256SUMS --title "Tixr Rush $RELEASE_TAG" --generate-notes --verify-tag
