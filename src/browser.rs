@@ -82,20 +82,36 @@ pub fn ensure(cfg: &Config, url: &str) -> Result<()> {
     }
     bail!("Chrome 연결 실패. 같은 전용 프로필의 Chrome을 닫은 뒤 다시 시도하세요.")
 }
-pub fn open_control(cfg: &Config, url: &str) -> Result<()> {
+pub fn open_control(cfg: &Config, url: &str) -> Result<u16> {
+    // A separate Chrome process keeps the recovery button available when the ticket browser exits.
+    let profile = config::expand(&cfg.profile_dir).join("rush-dashboard");
+    config::private_dir(&profile)?;
     Command::new(chrome_path(cfg)?)
-        .arg(format!(
-            "--user-data-dir={}",
-            config::expand(&cfg.profile_dir).display()
-        ))
-        .arg(format!("--app={url}"))
-        .arg("--window-size=600,900")
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--remote-debugging-port=0",
+            "--remote-debugging-address=127.0.0.1",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-size=600,900",
+        ])
         .args(&cfg.chrome_extra_args)
+        .arg(format!("--app={url}"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    Ok(())
+    let active_port = profile.join("DevToolsActivePort");
+    for _ in 0..60 {
+        let port = std::fs::read_to_string(&active_port)
+            .ok()
+            .and_then(|v| v.lines().next()?.parse::<u16>().ok());
+        if let Some(port) = port.filter(|p| targets(*p).is_ok()) {
+            return Ok(port);
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    bail!("대시보드 Chrome을 열 수 없습니다.")
 }
 fn is_tixr(url: &str) -> bool {
     url::Url::parse(url)
@@ -114,11 +130,75 @@ fn matches_event_page(event: &url::Url, candidate: &str) -> bool {
     collection.is_none_or(|pair| tab.query_pairs().any(|candidate| candidate == pair))
 }
 
+pub fn control_is_open(port: u16, host: &str) -> bool {
+    let url = format!("http://{host}/");
+    targets(port).is_ok_and(|pages| {
+        pages
+            .iter()
+            .any(|p| p.kind == "page" && p.url.split('#').next() == Some(url.as_str()))
+    })
+}
+
+pub fn window_state(port: u16, id: &str, event: &str, checkout: bool) -> &'static str {
+    let Ok(pages) = targets(port) else {
+        return "unreachable";
+    };
+    let Some(page) = pages.iter().find(|p| p.id == id) else {
+        return "closed";
+    };
+    if let (Ok(event), Ok(tab)) = (url::Url::parse(event), url::Url::parse(&page.url)) {
+        let same_event = event.origin() == tab.origin() && event.path() == tab.path();
+        let checkout_route = is_tixr(&page.url)
+            && (tab.host_str() == Some("checkout.tixr.com")
+                || tab.path_segments().into_iter().flatten().any(|part| {
+                    matches!(
+                        part,
+                        "checkout" | "cart" | "orders" | "order" | "payment" | "purchase"
+                    )
+                }));
+        if matches_event_page(&event, &page.url) || (checkout && (same_event || checkout_route)) {
+            return "open";
+        }
+    }
+    "elsewhere"
+}
+
+pub fn account_state(port: u16) -> Result<String> {
+    let mut chrome = Browser::chrome(port)?;
+    let target = chrome.call(
+        "Target.createTarget",
+        json!({"url":"https://www.tixr.com/home/profile", "background":true}),
+    )?;
+    let id = target["targetId"].as_str().context("계정 확인 탭 없음")?;
+    let result = (|| -> Result<String> {
+        let mut page = Browser::attach_page(port, id)?;
+        let deadline = Instant::now() + Duration::from_secs(32);
+        let mut last = String::new();
+        while Instant::now() < deadline {
+            let value = page
+                .eval(include_str!("../assets/account.js"))
+                .unwrap_or_default();
+            if let Some(s) = value.as_str().filter(|s| *s != "loading") {
+                if s == last {
+                    return Ok(s.to_string());
+                }
+                last = s.into();
+            } else {
+                last.clear();
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+        Ok("unknown".into())
+    })();
+    let _ = chrome.call("Target.closeTarget", json!({"targetId":id}));
+    result
+}
+
 pub struct Browser {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     seq: u64,
     port: u16,
-    id: String,
+    pub(crate) id: String,
     known: HashSet<String>,
     event_url: Option<url::Url>,
 }
@@ -168,22 +248,63 @@ impl Browser {
             .websocket
             .as_ref()
             .context("Chrome WebSocket 주소 없음")?;
-        let (mut socket, _) = tungstenite::connect(url.as_str())?;
+        let mut browser = Self::socket(url, port, target.id.clone(), known)?;
+        browser.call("Page.enable", json!({}))?;
+        browser.call("Runtime.enable", json!({}))?;
+        Ok(browser)
+    }
+    fn socket(url: &str, port: u16, id: String, known: HashSet<String>) -> Result<Self> {
+        let (mut socket, _) = tungstenite::connect(url)?;
         if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             stream.set_write_timeout(Some(Duration::from_secs(5)))?;
         }
-        let mut browser = Self {
+        Ok(Self {
             socket,
             seq: 0,
             port,
-            id: target.id.clone(),
+            id,
             known,
             event_url: None,
-        };
-        browser.call("Page.enable", json!({}))?;
-        browser.call("Runtime.enable", json!({}))?;
-        Ok(browser)
+        })
+    }
+    fn chrome(port: u16) -> Result<Self> {
+        let info: Value = clock::agent(2)
+            .get(format!("http://127.0.0.1:{port}/json/version"))
+            .call()?
+            .body_mut()
+            .read_json()?;
+        Self::socket(
+            info["webSocketDebuggerUrl"]
+                .as_str()
+                .context("Chrome 연결 주소 없음")?,
+            port,
+            String::new(),
+            HashSet::new(),
+        )
+    }
+    fn attach_page(port: u16, id: &str) -> Result<Self> {
+        for _ in 0..20 {
+            let pages = targets(port)?;
+            if let Some(page) = pages.iter().find(|p| p.id == id && p.websocket.is_some()) {
+                return Self::from_target(page, port, pages.iter().map(|p| p.id.clone()).collect());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        bail!("새 Chrome 창에 연결하지 못했습니다.")
+    }
+    pub fn new_event_window(cfg: &Config) -> Result<Self> {
+        ensure(cfg, "about:blank")?;
+        let mut chrome = Self::chrome(cfg.chrome_debug_port)?;
+        let target = chrome.call(
+            "Target.createTarget",
+            json!({"url":"about:blank", "newWindow":true}),
+        )?;
+        let id = target["targetId"].as_str().context("새 창 ID 없음")?;
+        let mut page = Self::attach_page(cfg.chrome_debug_port, id)?;
+        page.navigate(&cfg.event_url)?;
+        page.event_url = Some(url::Url::parse(&cfg.event_url)?);
+        Ok(page)
     }
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         self.seq += 1;
@@ -290,7 +411,7 @@ impl Browser {
                 .map(|page| page.id.clone()),
         );
         if !pages.iter().any(|p| p.id == self.id) {
-            bail!("예매 탭이 닫혔습니다. 앱을 다시 실행하세요.");
+            bail!("예매 창이 닫혔습니다. 예매 새 창 열기를 누르세요.");
         }
         Ok(())
     }
@@ -321,6 +442,23 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn account_probe_requires_positive_evidence() {
+        let (mut page, _guard) = testing::fixture("<h1>Profile</h1>").unwrap();
+        let script = format!(
+            "(location => {})({{hostname:'www.tixr.com',pathname:'/home/profile'}})",
+            include_str!("../assets/account.js")
+        );
+        assert_eq!(page.eval(&script).unwrap(), "loading");
+        page.eval("document.body.innerHTML='<button action=login>Log In</button>'")
+            .unwrap();
+        assert_eq!(page.eval(&script).unwrap(), "signed_out");
+        page.eval("document.body.innerHTML='<button action=editEmail>Edit email</button><button action=editPassword>Edit password</button>'").unwrap();
+        assert_eq!(page.eval(&script).unwrap(), "signed_in");
+        page.eval("document.body.innerHTML='<button action=logout>Log out</button><button action=editEmail hidden>Edit</button><button action=editPassword>Edit password</button><input type=password>'").unwrap();
+        assert_eq!(page.eval(&script).unwrap(), "signed_in");
+    }
     #[test]
     fn selects_only_the_requested_event_and_collection() {
         let desired = url::Url::parse("https://www.tixr.com/groups/us/events/phila?COL=2").unwrap();

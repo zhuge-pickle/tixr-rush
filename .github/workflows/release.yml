@@ -19,20 +19,33 @@ jobs:
             target: aarch64-apple-darwin
           - os: macos-15-intel
             target: x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
+    # Release ARM binaries from the Intel Mac pool when hosted ARM capacity is unavailable.
+    # Pull requests continue to run tests natively on Apple Silicon.
+    runs-on: ${{ startsWith(github.ref, 'refs/tags/') && matrix.target == 'aarch64-apple-darwin' && 'macos-15-intel' || matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
         run: rustup update stable --no-self-update && rustup default stable
+      - name: Install release cross target
+        if: startsWith(github.ref, 'refs/tags/') && matrix.target == 'aarch64-apple-darwin'
+        run: rustup target add aarch64-apple-darwin
       - name: Format and tests
-        run: cargo fmt --check && cargo test --release --locked --target ${{ matrix.target }}
+        run: cargo fmt --check && cargo test --release --locked --target ${{ matrix.target }} ${{ startsWith(github.ref, 'refs/tags/') && matrix.target == 'aarch64-apple-darwin' && '--no-run' || '' }}
       - name: Browser integration tests
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: TIXR_TEST_CHROME="$(command -v google-chrome)" cargo test --release --locked --target ${{ matrix.target }} -- --ignored --test-threads=1
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Verify Apple Silicon release
+        if: startsWith(github.ref, 'refs/tags/') && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          binary=target/aarch64-apple-darwin/release/tixr-rush
+          lipo "$binary" -verify_arch arm64
+          codesign --force --sign - "$binary"
+          codesign --verify "$binary"
+          vtool -show-build "$binary" | grep -E 'minos 13[.]0'
       - name: Package
         shell: bash
         run: |

@@ -7,10 +7,30 @@
   const clickable = re => [...document.querySelectorAll('button,a,[role=button],input[type=submit]')].find(e => visible(e) && enabled(e) && re.test(text(e)) && !/purchase policy|payment methods/i.test(text(e)));
   const finalButton = () => clickable(finalRe) || [...document.querySelectorAll('[action=submit]')].find(e=>visible(e)&&enabled(e)&&e.querySelector('.submit-order-label'));
   const leavesFor = re => [...document.querySelectorAll('.name,button,a,[role=button],h1,h2,h3,label,span,div,p')].filter(e => visible(e) && !e.children.length && (e.textContent||'').length < 180 && re.test(e.textContent||'')).sort((a,b)=>Number(b.classList.contains('name'))-Number(a.classList.contains('name')));
+  const declineLabel = /^(?:no[,\s]+thanks|no[,\s]+thank you|skip(?: (?:the |these |all )?(?:add[ -]?ons?|extras))?|skip to (?:cart|checkout)|continue without (?:add[ -]?ons?|extras)|not now|maybe later)[.!]?$/i;
+  const offerWords = /\b(add[ -]?ons?|optional (?:extras|items)|merchandise|booster box|playmat|enhance your (?:order|experience))\b/i;
+  const purchaseOffer = /^add to cart (?:&|and) (?:proceed|continue)/i;
+  function addonOffer() {
+    const dialogs = [...document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true],.modal')].filter(visible);
+    const root = dialogs.at(-1) || document.body;
+    if (!root) return null;
+    const controls = [...root.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]')].filter(visible);
+    const decline = controls.find(e => declineLabel.test(text(e).replace(/\s+/g, ' ')));
+    const add = controls.find(e => purchaseOffer.test(text(e)));
+    const heading = root.querySelector('h1,h2,h3,[role=heading],.modal-title');
+    if (dialogs.length && ((decline && offerWords.test(text(root))) || add || (heading && /^(optional )?add[ -]?ons?$/i.test(text(heading))))) return {root, decline};
+    if (!decline) return add && offerWords.test(text(root)) ? {root, decline} : null;
+    for (let scope = decline.parentElement; scope; scope = scope.parentElement) {
+      if ((add && scope.contains(add)) || (text(scope).length < 2500 && offerWords.test(text(scope)))) return {root:scope.closest("dialog,[role=dialog],section,form,main") || root, decline};
+      if (scope === root) break;
+    }
+    return null;
+  }
   function state() {
     const body = document.body?.innerText || '';
     if (/captcha-delivery\.com|datadome/i.test(location.href) || [...document.querySelectorAll('iframe')].some(f => visible(f) && /captcha-delivery\.com|datadome/i.test(f.src)) || (body.length < 1200 && /verify you are (a )?human|are you a robot|press (&|and) hold|slide to complete/i.test(body))) return 'captcha';
     if (/waiting room|you[’']?re (now )?in line|you are (now )?in line|estimated wait|do not refresh|don[’']?t refresh/i.test(body)) return 'queue';
+    if (addonOffer()) return 'addon';
     if (finalButton()) return 'final';
     return 'other';
   }
@@ -89,6 +109,13 @@
   }
   function action(args) {
     const current=state();
+    if(args.kind==='skip_addon' && current==='addon') {
+      const offer=addonOffer();
+      if(!offer?.decline || !enabled(offer.decline)) return {acted:false};
+      if(args.pending.some(pattern=>new RegExp(pattern,'i').test(text(offer.root)))) return {acted:false};
+      offer.decline.click();
+      return {acted:true};
+    }
     if(current!=='other') return {acted:false,blocked:current};
     if(args.kind==='experience') {
       const re=new RegExp(args.pattern,'i');
@@ -103,7 +130,7 @@
     if(args.kind==='terms') return {acted:terms()};
     if(args.kind==='advance') {
       const checkout=[...document.querySelectorAll('[action=checkout]')].find(e=>visible(e)&&enabled(e));
-      const e=checkout || clickable(advanceRe) || (args.skip ? clickable(/^\s*(no,? thanks|no thank you|skip|not now|maybe later)/i) : null);
+      const e=checkout || clickable(advanceRe);
       if(e && !finalRe.test(text(e))) { e.click(); return {acted:true}; }
     }
     return {acted:false};

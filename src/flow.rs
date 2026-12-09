@@ -17,6 +17,16 @@ use std::{
 pub type Shared = Arc<Mutex<State>>;
 #[derive(Clone, Serialize)]
 pub struct State {
+    #[serde(skip)]
+    pub target_id: String,
+    #[serde(skip)]
+    pub monitor_health: bool,
+    #[serde(skip)]
+    pub checkout_started: bool,
+    pub window_status: String,
+    pub window_checked_ms: f64,
+    pub login_status: String,
+    pub login_checked_ms: f64,
     pub phase: String,
     pub message: String,
     pub clock: Clock,
@@ -39,6 +49,13 @@ pub struct State {
 impl State {
     pub fn new(cfg: &Config) -> Self {
         Self {
+            target_id: String::new(),
+            monitor_health: false,
+            checkout_started: false,
+            window_status: "checking".into(),
+            window_checked_ms: 0.0,
+            login_status: "checking".into(),
+            login_checked_ms: 0.0,
             phase: "starting".into(),
             message: "Chrome 연결 중".into(),
             clock: Clock::default(),
@@ -178,6 +195,37 @@ impl Engine {
         );
         Ok(engine)
     }
+    pub fn open_new_window(&mut self) -> Result<()> {
+        let replacement = Browser::new_event_window(&self.cfg)?;
+        if self.in_builder || self.irreversible {
+            self.stop();
+        }
+        self.browser = replacement;
+        let mut state = self.shared.lock().unwrap();
+        state.target_id = self.browser.id.clone();
+        state.window_checked_ms = 0.0;
+        state.login_checked_ms = 0.0;
+        state.login_status = "checking".into();
+        state.window_status = "checking".into();
+        state.page = json!({});
+        let armed = state.armed;
+        drop(state);
+        let (phase, message) = if self.in_builder || self.irreversible {
+            (
+                "manual",
+                "새 창 연결됨 · 기존 장바구니와 주문을 직접 확인하세요",
+            )
+        } else if armed {
+            ("armed", "새 창 연결됨 · 예약 대기 중")
+        } else {
+            (
+                "idle",
+                "새 창 연결됨 · 예약을 시작하려면 예약 버튼을 누르세요",
+            )
+        };
+        status(&self.shared, phase, message);
+        Ok(())
+    }
     pub fn arm(&mut self, target: Option<String>, reload: bool, auto_pay: bool) -> Result<()> {
         if self.shared.lock().unwrap().armed {
             bail!("이미 예약 또는 진행 중입니다");
@@ -285,6 +333,7 @@ impl Engine {
     }
     pub fn tick(&mut self) -> Result<()> {
         self.browser.follow_new_tab()?;
+        self.shared.lock().unwrap().target_id = self.browser.id.clone();
         let snapshot = self.snapshot()?;
         self.shared.lock().unwrap().page = snapshot.clone();
         let state = self.shared.lock().unwrap().clone();
@@ -312,7 +361,16 @@ impl Engine {
             }
             _ => {}
         }
-        let now = clock::now_ms() + state.clock.offset_ms;
+        let local_now = clock::now_ms();
+        if state.monitor_health
+            && (state.window_status != "open"
+                || state.login_status != "signed_in"
+                || local_now - state.window_checked_ms > 3500.0
+                || local_now - state.login_checked_ms > 75_000.0)
+        {
+            return Ok(());
+        }
+        let now = local_now + state.clock.offset_ms;
         if now
             < state.target_ms
                 - (if state.reload {
@@ -334,6 +392,38 @@ impl Engine {
                 "stopped",
                 "시간 제한 도달 · 수동으로 진행하세요",
             );
+            return Ok(());
+        }
+        if snapshot["state"] == "addon" {
+            if now < state.target_ms {
+                return Ok(());
+            }
+            if !self.cfg.items.skip_other_addons {
+                self.pause("manual", "애드온 선택 화면입니다. 직접 선택 후 재개하세요.");
+                return Ok(());
+            }
+            if self.last_advance.elapsed() < Duration::from_secs(1) {
+                return Ok(());
+            }
+            let pending: Vec<_> = self
+                .wanted()
+                .into_iter()
+                .filter(|(key, _, _)| !self.done.contains(*key))
+                .map(|(_, pattern, _)| pattern)
+                .collect();
+            if self.action(json!({"kind":"skip_addon", "pending":pending}))? {
+                self.last_advance = Instant::now();
+                status(
+                    &self.shared,
+                    "building",
+                    "선택하지 않은 애드온을 건너뛰었습니다",
+                );
+            } else {
+                self.pause(
+                    "manual",
+                    "애드온 거절 버튼 또는 구매할 항목을 확인한 뒤 재개하세요.",
+                );
+            }
             return Ok(());
         }
         if snapshot["state"] == "final" {
@@ -387,6 +477,7 @@ impl Engine {
                 && now >= state.target_ms
             {
                 self.in_builder = true;
+                self.shared.lock().unwrap().checkout_started = true;
                 self.progress = Instant::now();
                 status(
                     &self.shared,
@@ -463,7 +554,7 @@ impl Engine {
             return Ok(());
         }
         if self.last_advance.elapsed() >= Duration::from_secs(1)
-            && self.action(json!({"kind":"advance","skip":self.cfg.items.skip_other_addons}))?
+            && self.action(json!({"kind":"advance"}))?
         {
             self.progress = Instant::now();
             self.last_advance = Instant::now();
@@ -559,6 +650,39 @@ mod tests {
         };
         (engine, guard)
     }
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn addon_decline_precedes_checkout_and_skips_only_unwanted_offers() {
+        let html = r#"<button onclick='window.wrong=true'>Pay now</button>
+            <div role='dialog'><h2>Add-ons</h2><p>Booster box</p>
+            <button onclick='window.wrong=true'>Add to cart &amp; proceed</button>
+            <button onclick='this.parentElement.remove();window.skipped=true'>No Thanks</button></div>"#;
+        let (mut engine, _guard) = fixture_engine(html);
+        engine.arm(None, false, true).unwrap();
+        assert_eq!(engine.snapshot().unwrap()["state"], "addon");
+        assert_ne!(
+            engine.browser.invoke("finalClick", json!({})).unwrap(),
+            true
+        );
+        engine.tick().unwrap();
+        assert_eq!(engine.browser.eval("window.skipped").unwrap(), true);
+        assert_ne!(engine.browser.eval("window.wrong").unwrap(), true);
+        for (skip, offer) in [(false, "Booster box"), (true, "Premium Upgrade")] {
+            let (mut engine, _guard) = fixture_engine(&html.replace("Booster box", offer));
+            engine.cfg.items.skip_other_addons = skip;
+            engine.arm(None, false, false).unwrap();
+            engine.tick().unwrap();
+            assert!(engine.shared.lock().unwrap().paused);
+            assert_ne!(
+                engine
+                    .browser
+                    .eval("window.skipped || window.wrong")
+                    .unwrap(),
+                true
+            );
+        }
+    }
+
     #[test]
     #[ignore = "requires TIXR_TEST_CHROME"]
     fn dashboard_settings_save_atomically_and_lock_during_checkout() {
