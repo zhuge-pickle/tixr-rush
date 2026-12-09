@@ -130,6 +130,10 @@ mod tests {
             target("2026-12-09T08:00:00Z", 0.0).unwrap()
         );
         assert_eq!(
+            target("2026-12-09T17:00+09:00", 0.0).unwrap(),
+            target("2026-12-09T08:00:00Z", 0.0).unwrap()
+        );
+        assert_eq!(
             target("2026-12-09T17:00:00", 0.0).unwrap(),
             target("2026-12-09T08:00:00Z", 0.0).unwrap()
         );

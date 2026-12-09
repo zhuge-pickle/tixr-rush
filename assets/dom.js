@@ -90,7 +90,10 @@
     const current=state();
     if(current!=='other') return {acted:false,blocked:current};
     if(args.kind==='experience') {
-      const e=clickable(new RegExp(args.pattern,'i'));
+      const re=new RegExp(args.pattern,'i');
+      const leaf=leavesFor(re).find(e=>e.closest('article.card'));
+      const cardControl=leaf?.closest('article.card')?.querySelector('[action=select]');
+      const e=clickable(re) || (visible(cardControl)&&enabled(cardControl)?cardControl:null);
       if(e) { e.click(); return {acted:true}; }
       return {acted:false};
     }
