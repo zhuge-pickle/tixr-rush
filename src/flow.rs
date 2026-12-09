@@ -589,4 +589,16 @@ mod tests {
             "1"
         );
     }
+
+    #[test]
+    #[ignore = "requires TIXR_TEST_CHROME"]
+    fn auto_pay_refuses_unverified_items() {
+        let (mut engine, _guard) = fixture_engine(
+            "<html><body><button onclick='window.paid=true'>Pay now</button></body></html>",
+        );
+        engine.arm(None, false, true).unwrap();
+        engine.tick().unwrap();
+        assert_eq!(engine.shared.lock().unwrap().phase, "ready_to_pay");
+        assert_ne!(engine.browser.eval("window.paid").unwrap(), true);
+    }
 }

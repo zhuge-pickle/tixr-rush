@@ -5,12 +5,13 @@
   const enabled = e => !e.disabled && !e.hasAttribute('disabled') && e.getAttribute('aria-disabled') !== 'true';
   const text = e => (e.innerText || e.getAttribute('aria-label') || e.value || '').trim();
   const clickable = re => [...document.querySelectorAll('button,a,[role=button],input[type=submit]')].find(e => visible(e) && enabled(e) && re.test(text(e)) && !/purchase policy|payment methods/i.test(text(e)));
+  const finalButton = () => clickable(finalRe) || [...document.querySelectorAll('[action=submit]')].find(e=>visible(e)&&enabled(e)&&e.querySelector('.submit-order-label'));
   const leavesFor = re => [...document.querySelectorAll('.name,button,a,[role=button],h1,h2,h3,label,span,div,p')].filter(e => visible(e) && !e.children.length && (e.textContent||'').length < 180 && re.test(e.textContent||'')).sort((a,b)=>Number(b.classList.contains('name'))-Number(a.classList.contains('name')));
   function state() {
     const body = document.body?.innerText || '';
     if (/captcha-delivery\.com|datadome/i.test(location.href) || [...document.querySelectorAll('iframe')].some(f => visible(f) && /captcha-delivery\.com|datadome/i.test(f.src)) || (body.length < 1200 && /verify you are (a )?human|are you a robot|press (&|and) hold|slide to complete/i.test(body))) return 'captcha';
     if (/waiting room|you[’']?re (now )?in line|you are (now )?in line|estimated wait|do not refresh|don[’']?t refresh/i.test(body)) return 'queue';
-    if (clickable(finalRe)) return 'final';
+    if (finalButton()) return 'final';
     return 'other';
   }
   function experience(pattern) {
@@ -101,14 +102,15 @@
     if(args.kind==='item') return {acted:selectItem(args)};
     if(args.kind==='terms') return {acted:terms()};
     if(args.kind==='advance') {
-      const e=clickable(advanceRe) || (args.skip ? clickable(/^\s*(no,? thanks|no thank you|skip|not now|maybe later)/i) : null);
+      const checkout=[...document.querySelectorAll('[action=checkout]')].find(e=>visible(e)&&enabled(e));
+      const e=checkout || clickable(advanceRe) || (args.skip ? clickable(/^\s*(no,? thanks|no thank you|skip|not now|maybe later)/i) : null);
       if(e && !finalRe.test(text(e))) { e.click(); return {acted:true}; }
     }
     return {acted:false};
   }
   function finalClick() {
     if(state()!=='final') return false;
-    const e=clickable(finalRe); if(!e) return false; e.click(); return true;
+    const e=finalButton(); if(!e) return false; e.click(); return true;
   }
   return {snapshot,action,finalClick};
 })()
